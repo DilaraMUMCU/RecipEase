@@ -325,3 +325,214 @@ export async function fetchPopularMealsFromApi() {
     return [];
   }
 }
+
+// Rotating food keywords for "Load More" pagination
+const ROTATING_LOAD_MORE_TOPICS = [
+  'chicken',
+  'pasta',
+  'beef',
+  'curry',
+  'salmon',
+  'vegetarian',
+  'dessert',
+  'salad',
+  'soup',
+  'rice',
+  'pie',
+  'stew',
+];
+
+// Fetch next batch of online meals for "Load More" button
+export async function loadMoreMealsFromApi(topicIndex = 0) {
+  const topic = ROTATING_LOAD_MORE_TOPICS[topicIndex % ROTATING_LOAD_MORE_TOPICS.length];
+  try {
+    const url = `${THEMEALDB_BASE_URL}/search.php?s=${encodeURIComponent(topic)}`;
+    const response = await fetch(url);
+    if (!response.ok) return [];
+    const data = await response.json();
+    if (!data || !data.meals) return [];
+    // Take up to 4 meals per batch
+    return data.meals.slice(0, 4).map(transformMealDbRecipe).filter(Boolean);
+  } catch (error) {
+    console.warn('TheMealDB Load More notice:', error.message);
+    return [];
+  }
+}
+
+// Curated initial authentic API recipes pre-populated on launch
+export const INITIAL_API_RECIPES = [
+  {
+    id: 'mealdb-52772',
+    apiId: '52772',
+    title: 'Teriyaki Chicken Casserole',
+    category: 'Main Dish',
+    cuisine: 'Japanese',
+    dietary: ['Halal', 'Dairy-Free'],
+    prepTime: '15 min',
+    cookTime: '35 min',
+    totalTime: '50 min',
+    baseServings: 4,
+    baseCalories: 440,
+    image: 'https://www.themealdb.com/images/media/meals/wvpsxx1468256321.jpg',
+    description: 'Tender diced chicken breast stir-fried with fresh broccoli and sweet teriyaki glaze baked over steamed rice.',
+    source: 'TheMealDB API',
+    sourceUrl: 'https://www.themealdb.com',
+    isApiRecipe: true,
+    ingredients: [
+      { name: 'Chicken Breast', amount: 2, unit: 'pieces', substitute: 'Turkey breast, sliced pork, or firm tofu' },
+      { name: 'Soy Sauce', amount: 0.5, unit: 'cup', substitute: 'Tamari (gluten-free), coconut aminos, or liquid aminos' },
+      { name: 'Water', amount: 0.5, unit: 'cup', substitute: 'Chicken broth or water' },
+      { name: 'Brown Sugar', amount: 0.25, unit: 'cup', substitute: 'Honey, pure maple syrup, or stevia extract' },
+      { name: 'Garlic', amount: 2, unit: 'cloves', substitute: 'Garlic powder (1/4 tsp per clove), shallots, or chopped chives' },
+      { name: 'Ginger', amount: 1, unit: 'tbsp', substitute: 'Ground ginger (1/4 tsp per tbsp fresh) or galangal' },
+      { name: 'Cornstarch', amount: 2, unit: 'tbsp', substitute: 'Tapioca starch or potato starch' },
+      { name: 'Broccoli', amount: 2, unit: 'cups', substitute: 'Green beans, snap peas, or zucchini slices' },
+      { name: 'White Rice', amount: 2, unit: 'cups', substitute: 'Cauliflower rice, quinoa, or brown rice' },
+    ],
+    steps: [
+      'Preheat oven to 200°C (400°F). Lightly grease a medium baking casserole dish.',
+      'In a saucepan, whisk together soy sauce, water, brown sugar, minced garlic, and fresh ginger over medium heat until sugar dissolves.',
+      'Dissolve cornstarch in 2 tablespoons cold water, then pour into the simmering sauce. Stir constantly until thick and glossy.',
+      'Cut chicken breast into bite-sized cubes and toss in a skillet with a dash of oil until lightly browned.',
+      'Arrange cooked rice in the baking dish, top with seared chicken and fresh broccoli florets, and pour the teriyaki sauce evenly over everything.',
+      'Bake uncovered for 20 minutes until the casserole is bubbly and the chicken is fully cooked through. Serve warm.'
+    ]
+  },
+  {
+    id: 'mealdb-52770',
+    apiId: '52770',
+    title: 'Classic Spaghetti Bolognese',
+    category: 'Main Dish',
+    cuisine: 'Italian',
+    dietary: ['Halal'],
+    prepTime: '15 min',
+    cookTime: '30 min',
+    totalTime: '45 min',
+    baseServings: 4,
+    baseCalories: 480,
+    image: 'https://www.themealdb.com/images/media/meals/sutysw1468247559.jpg',
+    description: 'Hearty Italian pasta coated in a rich, slow-simmered beef ragù with aromatic herbs, tomatoes, and garlic.',
+    source: 'TheMealDB API',
+    sourceUrl: 'https://www.themealdb.com',
+    isApiRecipe: true,
+    ingredients: [
+      { name: 'Spaghetti', amount: 400, unit: 'g', substitute: 'Zucchini spirals or gluten-free spaghetti' },
+      { name: 'Ground Beef', amount: 500, unit: 'g', substitute: 'Ground turkey, chicken strips, or portobello mushrooms' },
+      { name: 'Onion', amount: 1, unit: 'medium', substitute: 'Shallots, leeks, or spring green onions' },
+      { name: 'Garlic', amount: 3, unit: 'cloves', substitute: 'Garlic powder (1/4 tsp per clove), shallots, or chopped chives' },
+      { name: 'Canned Tomatoes', amount: 400, unit: 'g', substitute: 'Canned crushed tomatoes, tomato puree, or roasted bell pepper puree' },
+      { name: 'Tomato Paste', amount: 2, unit: 'tbsp', substitute: 'Pureed sun-dried tomatoes or red pepper paste' },
+      { name: 'Olive Oil', amount: 2, unit: 'tbsp', substitute: 'Avocado oil, grapeseed oil, or canola oil' },
+      { name: 'Parmesan Cheese', amount: 50, unit: 'g', substitute: 'Pecorino Romano, nutritional yeast, or Grana Padano' },
+    ],
+    steps: [
+      'Heat olive oil in a wide saucepan over medium heat. Add chopped onions and minced garlic, sautéing for 3 minutes until translucent.',
+      'Add ground beef, breaking it apart with a wooden spoon, and brown thoroughly for 6-8 minutes.',
+      'Stir in tomato paste, crushed tomatoes, and dried oregano. Season with salt and black pepper.',
+      'Reduce heat to low, cover with a lid, and let the rich Bolognese sauce gently simmer for 20 minutes.',
+      'Bring a large pot of salted water to a rolling boil and cook spaghetti until perfectly al dente.',
+      'Drain pasta, toss directly with the warm meat sauce, and serve topped with freshly grated parmesan cheese.'
+    ]
+  },
+  {
+    id: 'mealdb-52841',
+    apiId: '52841',
+    title: 'Creamy Tomato & Basil Soup',
+    category: 'Vegetarian',
+    cuisine: 'Italian',
+    dietary: ['Vegetarian', 'Gluten-Free', 'Halal'],
+    prepTime: '10 min',
+    cookTime: '20 min',
+    totalTime: '30 min',
+    baseServings: 4,
+    baseCalories: 280,
+    image: 'https://www.themealdb.com/images/media/meals/sutsqw1511559591.jpg',
+    description: 'Silky smooth soup made with roasted sweet vine tomatoes, aromatic fresh basil, and a delicate touch of cream.',
+    source: 'TheMealDB API',
+    sourceUrl: 'https://www.themealdb.com',
+    isApiRecipe: true,
+    ingredients: [
+      { name: 'Tomatoes', amount: 800, unit: 'g', substitute: 'Canned crushed tomatoes or roasted bell peppers' },
+      { name: 'Onion', amount: 1, unit: 'pieces', substitute: 'Shallots, leeks, or spring green onions' },
+      { name: 'Garlic', amount: 3, unit: 'cloves', substitute: 'Garlic powder, shallots, or chopped chives' },
+      { name: 'Fresh Basil', amount: 1, unit: 'handful', substitute: 'Flat-leaf parsley, fresh oregano, or mint' },
+      { name: 'Olive Oil', amount: 2, unit: 'tbsp', substitute: 'Avocado oil, canola oil, or butter' },
+      { name: 'Heavy Cream', amount: 0.5, unit: 'cup', substitute: 'Coconut cream, Greek yogurt, or evaporated milk' },
+      { name: 'Vegetable Broth', amount: 2, unit: 'cups', substitute: 'Chicken broth or warm water' },
+    ],
+    steps: [
+      'Heat olive oil in a pot. Sauté diced onions and smashed garlic until soft and golden.',
+      'Add diced tomatoes and vegetable broth. Bring to a gentle boil, then simmer on low heat for 15 minutes.',
+      'Add fresh basil leaves and blend the soup with an immersion blender until completely silky and smooth.',
+      'Stir in the heavy cream and simmer for 2 more minutes. Season with sea salt and cracked black pepper before serving.'
+    ]
+  },
+  {
+    id: 'mealdb-52959',
+    apiId: '52959',
+    title: 'Mediterranean Baked Salmon',
+    category: 'Main Dish',
+    cuisine: 'Mediterranean',
+    dietary: ['Gluten-Free', 'Dairy-Free', 'Halal'],
+    prepTime: '10 min',
+    cookTime: '20 min',
+    totalTime: '30 min',
+    baseServings: 4,
+    baseCalories: 360,
+    image: 'https://www.themealdb.com/images/media/meals/1548772327.jpg',
+    description: 'Flaky Atlantic salmon fillets roasted to perfection with fresh lemon, garlic, herbs, and extra virgin olive oil.',
+    source: 'TheMealDB API',
+    sourceUrl: 'https://www.themealdb.com',
+    isApiRecipe: true,
+    ingredients: [
+      { name: 'Salmon Fillets', amount: 4, unit: 'fillets', substitute: 'Trout fillet, cod, or firm tofu steak' },
+      { name: 'Lemon', amount: 2, unit: 'pieces', substitute: 'Lime juice, apple cider vinegar, or white wine vinegar' },
+      { name: 'Olive Oil', amount: 3, unit: 'tbsp', substitute: 'Avocado oil, grapeseed oil, or canola oil' },
+      { name: 'Garlic', amount: 3, unit: 'cloves', substitute: 'Garlic powder, shallots, or chopped chives' },
+      { name: 'Fresh Parsley', amount: 0.25, unit: 'cup', substitute: 'Cilantro, chervil, or fresh dill' },
+      { name: 'Oregano', amount: 1, unit: 'tsp', substitute: 'Thyme, rosemary, or Italian seasoning' },
+    ],
+    steps: [
+      'Preheat oven to 190°C (375°F) and line a baking sheet with parchment paper.',
+      'Whisk together olive oil, minced garlic, lemon juice, dried oregano, salt, and black pepper in a small bowl.',
+      'Arrange salmon fillets on the baking sheet and brush generously with the garlic herb marinade.',
+      'Top each fillet with thin slices of fresh lemon.',
+      'Bake for 15-18 minutes until the salmon easily flakes with a fork. Garnish with chopped fresh parsley and serve.'
+    ]
+  },
+  {
+    id: 'mealdb-52813',
+    apiId: '52813',
+    title: 'Chickpea & Spinach Coconut Curry',
+    category: 'Vegetarian',
+    cuisine: 'Indian',
+    dietary: ['Vegetarian', 'Vegan', 'Gluten-Free', 'Dairy-Free', 'Halal'],
+    prepTime: '10 min',
+    cookTime: '20 min',
+    totalTime: '30 min',
+    baseServings: 4,
+    baseCalories: 320,
+    image: 'https://www.themealdb.com/images/media/meals/tvttqv1504640475.jpg',
+    description: 'Creamy, fragrant curry packed with tender chickpeas, fresh spinach, ginger, and turmeric in coconut milk.',
+    source: 'TheMealDB API',
+    sourceUrl: 'https://www.themealdb.com',
+    isApiRecipe: true,
+    ingredients: [
+      { name: 'Chickpeas', amount: 2, unit: 'cans (400g)', substitute: 'White beans, lentils, or firm tofu cubes' },
+      { name: 'Spinach', amount: 200, unit: 'g', substitute: 'Kale, swiss chard, or baby bok choy' },
+      { name: 'Coconut Milk', amount: 1, unit: 'can (400ml)', substitute: 'Greek yogurt, cashew cream, or almond milk' },
+      { name: 'Onion', amount: 1, unit: 'medium', substitute: 'Shallots, leeks, or spring green onions' },
+      { name: 'Garlic', amount: 3, unit: 'cloves', substitute: 'Garlic powder, shallots, or chopped chives' },
+      { name: 'Ginger', amount: 1, unit: 'tbsp', substitute: 'Ground ginger or galangal' },
+      { name: 'Curry Powder', amount: 1.5, unit: 'tbsp', substitute: 'Garam masala, turmeric + cumin, or cumin powder' },
+      { name: 'Canned Tomatoes', amount: 1, unit: 'can (400g)', substitute: 'Tomato puree or crushed fresh tomatoes' },
+    ],
+    steps: [
+      'In a wide skillet, heat 1 tablespoon oil over medium heat. Sauté chopped onion, garlic, and ginger until fragrant.',
+      'Stir in curry powder and cumin, toasting the spices for 1 minute.',
+      'Add canned crushed tomatoes and rinsed chickpeas. Stir well and bring to a simmer for 5 minutes.',
+      'Pour in coconut milk and reduce heat to low. Let it simmer gently for 10 minutes until flavors meld.',
+      'Fold in fresh baby spinach and stir until gently wilted. Season with salt and lime juice, then serve with rice.'
+    ]
+  }
+];

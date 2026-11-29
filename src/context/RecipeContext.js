@@ -1,19 +1,22 @@
-import React, { createContext, useContext, useState, useMemo } from 'react';
+import React, { createContext, useContext, useState, useMemo, useRef } from 'react';
 import { RECIPES } from '../data/recipes';
 import {
   searchMealsFromApi,
   fetchRandomMealFromApi,
   fetchPopularMealsFromApi,
+  loadMoreMealsFromApi,
+  INITIAL_API_RECIPES,
 } from '../services/recipeApiService';
 
 const RecipeContext = createContext();
 
 export function RecipeProvider({ children }) {
-  // Live API Fetched Recipes State (from TheMealDB)
-  const [apiRecipes, setApiRecipes] = useState([]);
+  // Live API Fetched Recipes State (pre-populated with diverse authentic TheMealDB recipes)
+  const [apiRecipes, setApiRecipes] = useState(INITIAL_API_RECIPES);
   const [isApiLoading, setIsApiLoading] = useState(false);
   const [apiError, setApiError] = useState(null);
   const [apiStatusMessage, setApiStatusMessage] = useState('');
+  const loadMoreIndexRef = useRef(0);
 
   // Favorites State
   const [favorites, setFavorites] = useState(['1', '3']); // initial sample favorites for demo
@@ -192,6 +195,41 @@ export function RecipeProvider({ children }) {
     }
   };
 
+  // Load more recipes from TheMealDB when user taps "Daha Fazla Tarif Yükle"
+  const loadMoreApiRecipes = async () => {
+    setIsApiLoading(true);
+    setApiError(null);
+    setApiStatusMessage('Loading more recipes from TheMealDB...');
+    try {
+      const newMeals = await loadMoreMealsFromApi(loadMoreIndexRef.current);
+      loadMoreIndexRef.current += 1;
+      if (newMeals && newMeals.length > 0) {
+        setApiRecipes((prev) => {
+          const map = new Map();
+          prev.forEach((r) => map.set(r.id, r));
+          newMeals.forEach((r) => map.set(r.id, r));
+          return Array.from(map.values());
+        });
+        setApiStatusMessage(`Loaded ${newMeals.length} more recipes!`);
+        return newMeals;
+      } else {
+        const randomMeal = await fetchRandomMealFromApi();
+        if (randomMeal) {
+          setApiRecipes((prev) => {
+            const map = new Map();
+            prev.forEach((r) => map.set(r.id, r));
+            map.set(randomMeal.id, randomMeal);
+            return Array.from(map.values());
+          });
+        }
+      }
+    } catch (err) {
+      console.warn('loadMoreApiRecipes error:', err);
+    } finally {
+      setIsApiLoading(false);
+    }
+  };
+
   // Combined Recipe Collection (Offline Base + Live API Fetched)
   const allRecipes = useMemo(() => {
     const map = new Map();
@@ -253,6 +291,7 @@ export function RecipeProvider({ children }) {
         searchApiRecipes,
         fetchRandomRecipe,
         fetchPopularApiRecipes,
+        loadMoreApiRecipes,
         favorites,
         favoriteRecipes,
         toggleFavorite,

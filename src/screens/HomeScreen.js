@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   View,
   Text,
@@ -51,8 +51,6 @@ const SEARCH_SYNONYMS = {
   börek: 'pastry',
 };
 
-const CATEGORIES = ['All', 'Turkish', 'Asian', 'Main Dish', 'Dessert', 'Vegetarian'];
-
 export default function HomeScreen({ navigation }) {
   const {
     recipes,
@@ -63,11 +61,23 @@ export default function HomeScreen({ navigation }) {
     isApiLoading,
     apiStatusMessage,
     searchApiRecipes,
-    fetchRandomRecipe,
-    fetchPopularApiRecipes,
+    loadMoreApiRecipes,
   } = useRecipes();
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All');
+
+  // Automatically fetch matching recipes from TheMealDB API as the user types
+  useEffect(() => {
+    const rawQuery = searchQuery.trim().toLowerCase();
+    if (rawQuery.length < 2) return;
+
+    const mappedQuery = SEARCH_SYNONYMS[rawQuery] || rawQuery;
+    const timer = setTimeout(() => {
+      searchApiRecipes(mappedQuery);
+    }, 600);
+
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
 
   // Filter recipes dynamically based on search query (bilingual support) and category
   const filteredRecipes = useMemo(() => {
@@ -248,47 +258,39 @@ export default function HomeScreen({ navigation }) {
             <Text style={styles.searchIcon}>🔍</Text>
             <TextInput
               style={styles.searchInput}
-              placeholder="Search recipes, ingredients..."
+              placeholder="Search recipes, ingredients (e.g. salmon, pasta)..."
               placeholderTextColor="#9E988F"
               value={searchQuery}
               onChangeText={setSearchQuery}
+              onSubmitEditing={() => {
+                const raw = searchQuery.trim().toLowerCase();
+                if (raw.length >= 2) {
+                  searchApiRecipes(SEARCH_SYNONYMS[raw] || raw);
+                }
+              }}
               autoCorrect={false}
               autoCapitalize="none"
               returnKeyType="search"
             />
-            {searchQuery.length > 0 && (
+            {isApiLoading ? (
+              <ActivityIndicator size="small" color="#E07A5F" style={{ marginRight: 6 }} />
+            ) : searchQuery.length > 0 ? (
               <TouchableOpacity onPress={handleClearSearch} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
                 <View style={styles.clearBadge}>
                   <Text style={styles.clearSearch}>✕</Text>
                 </View>
               </TouchableOpacity>
-            )}
+            ) : null}
           </View>
 
-          {/* Active Search Filter Badge & Quick Online API Search */}
+          {/* Active Search Filter Badge */}
           {searchQuery.trim().length > 0 && (
             <View style={styles.activeFilterRow}>
-              <View style={{ flex: 1 }}>
+              <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center' }}>
                 <Text style={styles.activeFilterText}>
                   Results for: <Text style={styles.activeFilterQuery}>"{searchQuery}"</Text> ({filteredRecipes.length} found)
                 </Text>
               </View>
-              <TouchableOpacity
-                style={styles.apiInlineSearchBtn}
-                onPress={() =>
-                  searchApiRecipes(
-                    SEARCH_SYNONYMS[searchQuery.trim().toLowerCase()] || searchQuery
-                  )
-                }
-                disabled={isApiLoading}
-                activeOpacity={0.7}
-              >
-                {isApiLoading ? (
-                  <ActivityIndicator size="small" color="#E07A5F" />
-                ) : (
-                  <Text style={styles.apiInlineSearchBtnText}>🌐 Search API</Text>
-                )}
-              </TouchableOpacity>
               <TouchableOpacity onPress={handleClearSearch} style={{ marginLeft: 8 }}>
                 <Text style={styles.resetFilterText}>Clear</Text>
               </TouchableOpacity>
@@ -323,55 +325,6 @@ export default function HomeScreen({ navigation }) {
                 </View>
                 <Text style={styles.scanArrow}>›</Text>
               </TouchableOpacity>
-
-              {/* Online Cloud API Recipe Integration Banner (TheMealDB) */}
-              <View style={styles.apiBanner}>
-                <View style={styles.apiBannerHeader}>
-                  <View style={styles.apiBannerIconBox}>
-                    <Text style={{ fontSize: 20 }}>🌐</Text>
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                      <Text style={styles.apiBannerTitle}>TheMealDB Recipe API</Text>
-                      <View style={styles.apiLiveBadge}>
-                        <Text style={styles.apiLiveBadgeText}>LIVE CLOUD</Text>
-                      </View>
-                    </View>
-                    <Text style={styles.apiBannerSubtitle}>
-                      Fetch authentic recipes from global culinary database
-                    </Text>
-                  </View>
-                  {isApiLoading && <ActivityIndicator size="small" color="#E07A5F" />}
-                </View>
-
-                {apiStatusMessage ? (
-                  <View style={styles.apiStatusBox}>
-                    <Text style={styles.apiStatusText}>{apiStatusMessage}</Text>
-                  </View>
-                ) : null}
-
-                <View style={styles.apiActionRow}>
-                  <TouchableOpacity
-                    style={styles.apiActionButton}
-                    onPress={() => fetchPopularApiRecipes()}
-                    disabled={isApiLoading}
-                    activeOpacity={0.75}
-                  >
-                    <Text style={styles.apiActionButtonText}>🌍 Load Online Recipes</Text>
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    style={[styles.apiActionButton, styles.apiActionSecondary]}
-                    onPress={() => fetchRandomRecipe()}
-                    disabled={isApiLoading}
-                    activeOpacity={0.75}
-                  >
-                    <Text style={[styles.apiActionButtonText, styles.apiActionSecondaryText]}>
-                      🎲 Surprise Recipe
-                    </Text>
-                  </TouchableOpacity>
-                </View>
-              </View>
 
               {/* Category Pills */}
               <ScrollView
@@ -415,36 +368,53 @@ export default function HomeScreen({ navigation }) {
           }
           contentContainerStyle={styles.list}
           showsVerticalScrollIndicator={false}
+          ListFooterComponent={
+            selectedCategory === 'All' && searchQuery.trim().length === 0 ? (
+              <View style={styles.listFooterContainer}>
+                <TouchableOpacity
+                  style={styles.loadMoreBtn}
+                  onPress={loadMoreApiRecipes}
+                  disabled={isApiLoading}
+                  activeOpacity={0.85}
+                >
+                  {isApiLoading ? (
+                    <View style={styles.loadMoreContent}>
+                      <ActivityIndicator size="small" color="#FFFFFF" style={{ marginRight: 8 }} />
+                      <Text style={styles.loadMoreBtnText}>Tarifler Yükleniyor...</Text>
+                    </View>
+                  ) : (
+                    <View style={styles.loadMoreContent}>
+                      <Text style={styles.loadMoreIcon}>⚡</Text>
+                      <Text style={styles.loadMoreBtnText}>Daha Fazla Tarif Yükle</Text>
+                    </View>
+                  )}
+                </TouchableOpacity>
+                <Text style={styles.loadMoreSubtext}>
+                  TheMealDB API ile yeni dünya mutfağı tarifleri eklenir ({recipes.length} tarif)
+                </Text>
+              </View>
+            ) : (
+              <View style={{ height: 20 }} />
+            )
+          }
           ListEmptyComponent={
             <View style={styles.emptyContainer}>
               <Text style={styles.emptyIcon}>🍽️</Text>
-              <Text style={styles.emptyTitle}>No Local Recipes Found</Text>
-              <Text style={styles.emptySubtitle}>
-                No local recipes matched "{searchQuery}". Search TheMealDB cloud database to find authentic global dishes!
+              <Text style={styles.emptyTitle}>
+                {isApiLoading ? 'Tarifler Aranıyor...' : 'Tarif Bulunamadı'}
               </Text>
-              {searchQuery.trim().length > 0 && (
-                <TouchableOpacity
-                  style={styles.emptyApiBtn}
-                  onPress={() =>
-                    searchApiRecipes(
-                      SEARCH_SYNONYMS[searchQuery.trim().toLowerCase()] || searchQuery
-                    )
-                  }
-                  disabled={isApiLoading}
-                  activeOpacity={0.8}
-                >
-                  {isApiLoading ? (
-                    <ActivityIndicator size="small" color="#FFFFFF" />
-                  ) : (
-                    <Text style={styles.emptyApiBtnText}>
-                      🌐 Search "{searchQuery}" on TheMealDB API
-                    </Text>
-                  )}
+              <Text style={styles.emptySubtitle}>
+                {isApiLoading
+                  ? `TheMealDB API üzerinden "${searchQuery}" için online tarifler aranıyor...`
+                  : `"${searchQuery}" ile eşleşen bir tarif bulunamadı. Başka bir malzeme veya yemek adı arayabilirsiniz.`}
+              </Text>
+              {isApiLoading ? (
+                <ActivityIndicator size="large" color="#E07A5F" style={{ marginTop: 12 }} />
+              ) : (
+                <TouchableOpacity style={styles.clearSearchBtn} onPress={handleClearSearch}>
+                  <Text style={styles.clearSearchBtnText}>Aramayı Temizle</Text>
                 </TouchableOpacity>
               )}
-              <TouchableOpacity style={styles.clearSearchBtn} onPress={handleClearSearch}>
-                <Text style={styles.clearSearchBtnText}>Reset Search Filter</Text>
-              </TouchableOpacity>
             </View>
           }
         />
@@ -836,117 +806,42 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     letterSpacing: 0.3,
   },
-  apiInlineSearchBtn: {
-    backgroundColor: '#FFF4EE',
-    borderWidth: 1,
-    borderColor: '#E07A5F',
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 8,
+  /* List Footer & Load More Styles */
+  listFooterContainer: {
     alignItems: 'center',
-    justifyContent: 'center',
+    paddingVertical: 18,
+    paddingHorizontal: 16,
   },
-  apiInlineSearchBtnText: {
-    color: '#E07A5F',
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  apiBanner: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: 14,
-    marginBottom: 16,
-    borderWidth: 1.5,
-    borderColor: '#E8F5E9',
-    elevation: 2,
-    shadowColor: '#2A9D8F',
-    shadowOpacity: 0.08,
+  loadMoreBtn: {
+    backgroundColor: '#E07A5F',
+    paddingHorizontal: 22,
+    paddingVertical: 12,
+    borderRadius: 14,
+    elevation: 3,
+    shadowColor: '#E07A5F',
+    shadowOpacity: 0.25,
     shadowRadius: 8,
+    shadowOffset: { width: 0, height: 3 },
   },
-  apiBannerHeader: {
+  loadMoreContent: {
     flexDirection: 'row',
     alignItems: 'center',
-  },
-  apiBannerIconBox: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: '#E8F8F5',
     justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: 12,
   },
-  apiBannerTitle: {
+  loadMoreIcon: {
+    fontSize: 15,
+    marginRight: 6,
+  },
+  loadMoreBtnText: {
+    color: '#FFFFFF',
     fontSize: 14,
     fontWeight: '800',
-    color: '#2B2B2B',
+    letterSpacing: 0.3,
   },
-  apiLiveBadge: {
-    backgroundColor: '#2A9D8F',
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 6,
-  },
-  apiLiveBadgeText: {
-    color: '#FFFFFF',
-    fontSize: 9,
-    fontWeight: '800',
-  },
-  apiBannerSubtitle: {
+  loadMoreSubtext: {
     fontSize: 11,
-    color: '#7A7369',
-    marginTop: 2,
-  },
-  apiStatusBox: {
-    backgroundColor: '#F0F9F8',
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 8,
-    marginTop: 10,
-    borderWidth: 1,
-    borderColor: '#D4EFEA',
-  },
-  apiStatusText: {
-    fontSize: 11,
-    color: '#2A9D8F',
-    fontWeight: '600',
-  },
-  apiActionRow: {
-    flexDirection: 'row',
-    gap: 8,
-    marginTop: 12,
-  },
-  apiActionButton: {
-    flex: 1,
-    backgroundColor: '#2A9D8F',
-    paddingVertical: 8,
-    borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  apiActionButtonText: {
-    color: '#FFFFFF',
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  apiActionSecondary: {
-    backgroundColor: '#FFF4EE',
-    borderWidth: 1,
-    borderColor: '#E07A5F',
-  },
-  apiActionSecondaryText: {
-    color: '#E07A5F',
-  },
-  emptyApiBtn: {
-    backgroundColor: '#2A9D8F',
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: 12,
-    marginBottom: 10,
-  },
-  emptyApiBtnText: {
-    color: '#FFFFFF',
-    fontSize: 13,
-    fontWeight: '700',
+    color: '#9E988F',
+    marginTop: 8,
+    textAlign: 'center',
   },
 });
