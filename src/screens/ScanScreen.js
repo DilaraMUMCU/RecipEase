@@ -9,9 +9,11 @@ import {
   TextInput,
   ActivityIndicator,
   Alert,
-  SafeAreaView,
   Platform,
+  KeyboardAvoidingView,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { useRecipes } from '../context/RecipeContext';
 import { detectIngredientsFromImage } from '../services/aiVisionService';
@@ -38,17 +40,17 @@ const PRESET_PANTRY_ITEMS = [
 // Demo Pantry Presets for quick testing
 const DEMO_SCENARIOS = [
   {
-    title: '🥘 Mediterranean Basket',
+    title: 'Mediterranean Basket',
     image: 'https://images.unsplash.com/photo-1540420773420-3366772f4999?w=800&q=80',
     detected: ['Eggplant', 'Zucchini', 'Tomatoes', 'Garlic', 'Onion'],
   },
   {
-    title: '🥩 Anatolian Pantry',
+    title: 'Anatolian Pantry',
     image: 'https://images.unsplash.com/photo-1588166524941-3bf61a9c41db?w=800&q=80',
     detected: ['Ground Beef', 'Flour', 'Tomatoes', 'Onion', 'Garlic', 'Butter'],
   },
   {
-    title: '🍜 Asian Stir-Fry Box',
+    title: 'Asian Stir-Fry Box',
     image: 'https://images.unsplash.com/photo-1512058564366-18510be2db19?w=800&q=80',
     detected: ['Chicken Breast', 'Rice Noodles', 'Soy Sauce', 'Eggs', 'Garlic'],
   },
@@ -180,7 +182,7 @@ export default function ScanScreen({ navigation }) {
 
       if (!permission.granted) {
         Alert.alert(
-          '📷 Camera Permission Required',
+          'Camera Permission Required',
           'RecipEase needs access to your device camera to snap and detect pantry ingredients. Please enable camera permission in your phone settings.',
           [{ text: 'OK' }]
         );
@@ -213,7 +215,7 @@ export default function ScanScreen({ navigation }) {
 
       if (!permission.granted) {
         Alert.alert(
-          '🖼️ Photo Library Permission Required',
+          'Photo Library Permission Required',
           'RecipEase needs access to your photos to upload pantry ingredients.',
           [{ text: 'OK' }]
         );
@@ -241,19 +243,19 @@ export default function ScanScreen({ navigation }) {
   // Main menu for photo upload / snap
   const handleUploadPhotoMenu = () => {
     Alert.alert(
-      '📸 Upload Pantry Photo',
+      'Upload Pantry Photo',
       'Choose how you want to add a photo of your kitchen ingredients:',
       [
         {
-          text: '📷 Take Photo with Camera',
+          text: 'Take Photo with Camera',
           onPress: handleTakePhoto,
         },
         {
-          text: '🖼️ Choose from Gallery',
+          text: 'Choose from Gallery',
           onPress: handlePickFromGallery,
         },
         {
-          text: '⚡ Use Demo Fridge Photo',
+          text: 'Use Demo Fridge Photo',
           onPress: () => handleApplyScenario(DEMO_SCENARIOS[0]),
         },
         {
@@ -347,302 +349,345 @@ export default function ScanScreen({ navigation }) {
   };
 
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <View style={styles.container}>
-        <ScrollView style={styles.scrollContent} showsVerticalScrollIndicator={false}>
-          {/* Header */}
-          <View style={styles.header}>
-            <Text style={styles.headerTitle}>AI Vision Pantry Scanner 📸</Text>
-            <Text style={styles.headerSubtitle}>
-              Take a live photo of your fridge or pantry to automatically detect raw ingredients and get zero-waste recipe recommendations.
-            </Text>
-          </View>
-
-          {/* Camera / Photo Card */}
-          <View style={styles.cameraCard}>
-            <View style={styles.cameraHeader}>
-              <View style={[styles.activeDot, cameraPermissionStatus === 'granted' && styles.dotGranted]} />
-              <Text style={styles.cameraHeaderText}>
-                {hasCapturedCustomPhoto ? 'Captured Photo' : 'Camera Vision View'}
+    <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 0}
+      >
+        <View style={styles.container}>
+          <ScrollView style={styles.scrollContent} showsVerticalScrollIndicator={false}>
+            {/* Header */}
+            <View style={styles.header}>
+              <View style={styles.headerTitleRow}>
+                <Text style={styles.headerTitle}>AI Vision Pantry Scanner</Text>
+                <Ionicons name="camera-outline" size={22} color="#E07A5F" style={{ marginLeft: 8 }} />
+              </View>
+              <Text style={styles.headerSubtitle}>
+                Take a live photo of your fridge or pantry to automatically detect raw ingredients and get zero-waste recipe recommendations.
               </Text>
-              <View style={styles.aiBadge}>
-                <Text style={styles.aiBadgeText}>
-                  {cameraPermissionStatus === 'granted' ? 'Camera Ready ✅' : 'AI Vision Active'}
+            </View>
+
+            {/* Camera / Photo Card */}
+            <View style={styles.cameraCard}>
+              <View style={styles.cameraHeader}>
+                <View style={[styles.activeDot, cameraPermissionStatus === 'granted' && styles.dotGranted]} />
+                <Text style={styles.cameraHeaderText}>
+                  {hasCapturedCustomPhoto ? 'Captured Photo' : 'Camera Vision View'}
                 </Text>
-              </View>
-            </View>
-
-            {/* Tappable Photo Preview or Live Web Webcam Viewfinder */}
-            {webcamActive && Platform.OS === 'web' ? (
-              <View style={styles.webcamContainer}>
-                {React.createElement('video', {
-                  ref: videoRef,
-                  autoPlay: true,
-                  playsInline: true,
-                  muted: true,
-                  style: {
-                    width: '100%',
-                    height: 250,
-                    borderRadius: 14,
-                    objectFit: 'cover',
-                    backgroundColor: '#000000',
-                  },
-                })}
-                <View style={styles.webcamControls}>
-                  <TouchableOpacity
-                    style={styles.webcamSnapBtn}
-                    onPress={captureWebcamSnapshot}
-                    activeOpacity={0.8}
-                  >
-                    <Text style={styles.webcamSnapBtnText}>📸 Snap Photo Now</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={styles.webcamCancelBtn}
-                    onPress={stopWebcam}
-                    activeOpacity={0.8}
-                  >
-                    <Text style={styles.webcamCancelBtnText}>Cancel</Text>
-                  </TouchableOpacity>
-                </View>
-              </View>
-            ) : (
-              <TouchableOpacity
-                style={styles.imageWrapper}
-                onPress={handleTakePhoto}
-                activeOpacity={0.9}
-              >
-                <Image source={{ uri: photoUri }} style={styles.cameraImage} />
-
-                {/* Tap to Snap Floating Tag */}
-                <View style={styles.tapToSnapBadge}>
-                  <Text style={styles.tapToSnapText}>📷 Tap here to open Camera</Text>
-                </View>
-
-                {isScanning && (
-                  <View style={styles.scanningOverlay}>
-                    <ActivityIndicator size="large" color="#E07A5F" />
-                    <Text style={styles.scanningText}>🧠 AI Vision Neural Network Analyzing...</Text>
-                    <Text style={styles.scanningSub}>Detecting fruits, vegetables, proteins & staples</Text>
+                <View style={styles.aiBadge}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                    {cameraPermissionStatus === 'granted' && (
+                      <Ionicons name="checkmark-circle" size={12} color="#2A9D8F" style={{ marginRight: 4 }} />
+                    )}
+                    <Text style={styles.aiBadgeText}>
+                      {cameraPermissionStatus === 'granted' ? 'Camera Ready' : 'AI Vision Active'}
+                    </Text>
                   </View>
-                )}
-              </TouchableOpacity>
-            )}
+                </View>
+              </View>
 
-            {/* Camera & Upload Action Buttons */}
-            <View style={styles.buttonRow}>
+              {/* Tappable Photo Preview or Live Web Webcam Viewfinder */}
+              {webcamActive && Platform.OS === 'web' ? (
+                <View style={styles.webcamContainer}>
+                  {React.createElement('video', {
+                    ref: videoRef,
+                    autoPlay: true,
+                    playsInline: true,
+                    muted: true,
+                    style: {
+                      width: '100%',
+                      height: 250,
+                      borderRadius: 14,
+                      objectFit: 'cover',
+                      backgroundColor: '#000000',
+                    },
+                  })}
+                  <View style={styles.webcamControls}>
+                    <TouchableOpacity
+                      style={styles.webcamSnapBtn}
+                      onPress={captureWebcamSnapshot}
+                      activeOpacity={0.8}
+                    >
+                      <Ionicons name="camera" size={16} color="#FFFFFF" style={{ marginRight: 6 }} />
+                      <Text style={styles.webcamSnapBtnText}>Snap Photo Now</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={styles.webcamCancelBtn}
+                      onPress={stopWebcam}
+                      activeOpacity={0.8}
+                    >
+                      <Text style={styles.webcamCancelBtnText}>Cancel</Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              ) : (
+                <TouchableOpacity
+                  style={styles.imageWrapper}
+                  onPress={handleTakePhoto}
+                  activeOpacity={0.9}
+                >
+                  <Image source={{ uri: photoUri }} style={styles.cameraImage} />
+
+                  {/* Tap to Snap Floating Tag */}
+                  <View style={styles.tapToSnapBadge}>
+                    <Ionicons name="camera-outline" size={14} color="#FFFFFF" style={{ marginRight: 6 }} />
+                    <Text style={styles.tapToSnapText}>Tap here to open Camera</Text>
+                  </View>
+
+                  {isScanning && (
+                    <View style={styles.scanningOverlay}>
+                      <ActivityIndicator size="large" color="#E07A5F" />
+                      <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 10 }}>
+                        <MaterialCommunityIcons name="brain" size={18} color="#FFFFFF" style={{ marginRight: 6 }} />
+                        <Text style={styles.scanningText}>AI Vision Neural Network Analyzing...</Text>
+                      </View>
+                      <Text style={styles.scanningSub}>Detecting fruits, vegetables, proteins & staples</Text>
+                    </View>
+                  )}
+                </TouchableOpacity>
+              )}
+
+              {/* Camera & Upload Action Buttons */}
+              <View style={styles.buttonRow}>
+                <TouchableOpacity
+                  style={styles.actionBtnCamera}
+                  onPress={handleTakePhoto}
+                  activeOpacity={0.8}
+                >
+                  <Ionicons name="camera-outline" size={18} color="#FFFFFF" style={{ marginRight: 6 }} />
+                  <Text style={styles.actionBtnText}>Open Camera</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.actionBtnGallery}
+                  onPress={handlePickFromGallery}
+                  activeOpacity={0.8}
+                >
+                  <Ionicons name="images-outline" size={18} color="#554D44" style={{ marginRight: 6 }} />
+                  <Text style={styles.actionBtnTextGallery}>Upload Photo</Text>
+                </TouchableOpacity>
+              </View>
+
+              {/* General Action Button */}
               <TouchableOpacity
-                style={styles.actionBtnCamera}
-                onPress={handleTakePhoto}
+                style={styles.actionBtnSecondaryMenu}
+                onPress={handleUploadPhotoMenu}
                 activeOpacity={0.8}
               >
-                <Text style={styles.actionBtnIcon}>📸</Text>
-                <Text style={styles.actionBtnText}>Open Camera</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={styles.actionBtnGallery}
-                onPress={handlePickFromGallery}
-                activeOpacity={0.8}
-              >
-                <Text style={styles.actionBtnIcon}>🖼️</Text>
-                <Text style={styles.actionBtnTextGallery}>Upload Photo</Text>
+                <Ionicons name="flash-outline" size={14} color="#8E877E" style={{ marginRight: 5 }} />
+                <Text style={styles.secondaryMenuText}>Choose Photo Source (Camera / Gallery / Demo)</Text>
               </TouchableOpacity>
             </View>
 
-            {/* General Action Button */}
-            <TouchableOpacity
-              style={styles.actionBtnSecondaryMenu}
-              onPress={handleUploadPhotoMenu}
-              activeOpacity={0.8}
-            >
-              <Text style={styles.secondaryMenuText}>⚡ Choose Photo Source (Camera / Gallery / Demo)</Text>
-            </TouchableOpacity>
-          </View>
+            {/* Quick Demo Scenarios */}
+            <View style={styles.scenarioSection}>
+              <View style={styles.scenarioLabelRow}>
+                <Ionicons name="flash" size={13} color="#E07A5F" style={{ marginRight: 4 }} />
+                <Text style={styles.scenarioLabel}>Quick Pantry Scenarios (1-Tap Testing):</Text>
+              </View>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.scenarioScroll}>
+                {DEMO_SCENARIOS.map((item, idx) => (
+                  <TouchableOpacity
+                    key={idx}
+                    style={styles.scenarioChip}
+                    onPress={() => handleApplyScenario(item)}
+                    activeOpacity={0.7}
+                  >
+                    <Text style={styles.scenarioText}>{item.title}</Text>
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+            </View>
 
-          {/* Quick Demo Scenarios */}
-          <View style={styles.scenarioSection}>
-            <Text style={styles.scenarioLabel}>⚡ Quick Pantry Scenarios (1-Tap Testing):</Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.scenarioScroll}>
-              {DEMO_SCENARIOS.map((item, idx) => (
+            {/* Detected Ingredients Section */}
+            <View style={styles.sectionHeaderRow}>
+              <Text style={styles.sectionTitle}>Detected Pantry Ingredients</Text>
+              <Text style={styles.sectionCounter}>{selectedIngredients.length} detected</Text>
+            </View>
+
+            {/* Input for manual addition */}
+            <View style={styles.inputRow}>
+              <TextInput
+                style={styles.input}
+                placeholder="Add another ingredient (e.g. Rice, Butter)..."
+                placeholderTextColor="#999"
+                value={customInput}
+                onChangeText={setCustomInput}
+                onSubmitEditing={addCustomIngredient}
+              />
+              <TouchableOpacity style={styles.addBtn} onPress={addCustomIngredient} activeOpacity={0.8}>
+                <Ionicons name="add" size={16} color="#FFFFFF" style={{ marginRight: 2 }} />
+                <Text style={styles.addBtnText}>Add</Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* Detected Ingredients Chips with AI Confidence */}
+            <View style={styles.chipsContainer}>
+              {selectedIngredients.map((item) => {
+                const score = confidenceScores[item] || 94;
+                return (
+                  <View key={item} style={styles.activeChip}>
+                    <Ionicons name="checkmark-circle-outline" size={14} color="#2A9D8F" style={{ marginRight: 4 }} />
+                    <Text style={styles.activeChipText}>{item}</Text>
+                    <Text style={styles.confidenceScore}>{score}%</Text>
+                    <TouchableOpacity onPress={() => removeIngredient(item)} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+                      <Ionicons name="close-circle-outline" size={15} color="#B0A89F" />
+                    </TouchableOpacity>
+                  </View>
+                );
+              })}
+            </View>
+
+            {/* AI Vision Analysis Summary Box */}
+            {aiAnalysisSummary ? (
+              <View style={styles.aiSummaryCard}>
+                <View style={styles.aiSummaryHeader}>
+                  <MaterialCommunityIcons name="brain" size={20} color="#2A9D8F" style={{ marginRight: 8 }} />
+                  <Text style={styles.aiSummaryTitle}>AI Vision Detection Summary</Text>
+                </View>
+                <Text style={styles.aiSummaryText}>{aiAnalysisSummary}</Text>
+              </View>
+            ) : null}
+
+            {/* Quick Add Suggestions */}
+            <Text style={styles.quickAddTitle}>Popular Pantry Items:</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.presetScroll}>
+              {PRESET_PANTRY_ITEMS.filter((p) => !selectedIngredients.includes(p)).map((preset) => (
                 <TouchableOpacity
-                  key={idx}
-                  style={styles.scenarioChip}
-                  onPress={() => handleApplyScenario(item)}
+                  key={preset}
+                  style={styles.presetChip}
+                  onPress={() => togglePreset(preset)}
                   activeOpacity={0.7}
                 >
-                  <Text style={styles.scenarioText}>{item.title}</Text>
+                  <Ionicons name="add-circle-outline" size={13} color="#554D44" style={{ marginRight: 4 }} />
+                  <Text style={styles.presetChipText}>{preset}</Text>
                 </TouchableOpacity>
               ))}
             </ScrollView>
-          </View>
 
-          {/* Detected Ingredients Section */}
-          <View style={styles.sectionHeaderRow}>
-            <Text style={styles.sectionTitle}>Detected Pantry Ingredients</Text>
-            <Text style={styles.sectionCounter}>{selectedIngredients.length} detected</Text>
-          </View>
-
-          {/* Input for manual addition */}
-          <View style={styles.inputRow}>
-            <TextInput
-              style={styles.input}
-              placeholder="Add another ingredient (e.g. Rice, Butter)..."
-              placeholderTextColor="#999"
-              value={customInput}
-              onChangeText={setCustomInput}
-              onSubmitEditing={addCustomIngredient}
-            />
-            <TouchableOpacity style={styles.addBtn} onPress={addCustomIngredient} activeOpacity={0.8}>
-              <Text style={styles.addBtnText}>+ Add</Text>
-            </TouchableOpacity>
-          </View>
-
-          {/* Detected Ingredients Chips with AI Confidence */}
-          <View style={styles.chipsContainer}>
-            {selectedIngredients.map((item) => {
-              const score = confidenceScores[item] || 94;
-              return (
-                <View key={item} style={styles.activeChip}>
-                  <Text style={styles.activeChipText}>✓ {item}</Text>
-                  <Text style={styles.confidenceScore}>{score}%</Text>
-                  <TouchableOpacity onPress={() => removeIngredient(item)} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
-                    <Text style={styles.removeChipText}>✕</Text>
-                  </TouchableOpacity>
+            {/* Find Recipes Button */}
+            <TouchableOpacity
+              style={styles.analyzeBtn}
+              onPress={handleRunAnalysis}
+              disabled={isScanning}
+              activeOpacity={0.85}
+            >
+              {isScanning ? (
+                <ActivityIndicator color="#FFFFFF" size="small" />
+              ) : (
+                <View style={styles.analyzeBtnContent}>
+                  <MaterialCommunityIcons name="auto-fix" size={18} color="#FFFFFF" style={{ marginRight: 6 }} />
+                  <Text style={styles.analyzeBtnText}>Generate Recipes with AI</Text>
                 </View>
-              );
-            })}
-          </View>
+              )}
+            </TouchableOpacity>
 
-          {/* AI Vision Analysis Summary Box */}
-          {aiAnalysisSummary ? (
-            <View style={styles.aiSummaryCard}>
-              <View style={styles.aiSummaryHeader}>
-                <Text style={{ fontSize: 18, marginRight: 8 }}>🧠</Text>
-                <Text style={styles.aiSummaryTitle}>AI Vision Detection Summary</Text>
-              </View>
-              <Text style={styles.aiSummaryText}>{aiAnalysisSummary}</Text>
-            </View>
-          ) : null}
-
-          {/* Quick Add Suggestions */}
-          <Text style={styles.quickAddTitle}>Popular Pantry Items:</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.presetScroll}>
-            {PRESET_PANTRY_ITEMS.filter((p) => !selectedIngredients.includes(p)).map((preset) => (
-              <TouchableOpacity
-                key={preset}
-                style={styles.presetChip}
-                onPress={() => togglePreset(preset)}
-                activeOpacity={0.7}
-              >
-                <Text style={styles.presetChipText}>+ {preset}</Text>
-              </TouchableOpacity>
-            ))}
-          </ScrollView>
-
-          {/* Find Recipes Button */}
-          <TouchableOpacity
-            style={styles.analyzeBtn}
-            onPress={handleRunAnalysis}
-            disabled={isScanning}
-            activeOpacity={0.85}
-          >
-            {isScanning ? (
-              <ActivityIndicator color="#FFFFFF" size="small" />
-            ) : (
-              <Text style={styles.analyzeBtnText}>✨ Generate Recipes with AI</Text>
-            )}
-          </TouchableOpacity>
-
-          {/* Matched Recipes Results */}
-          {matchedResults && (
-            <View style={styles.resultsContainer}>
-              <View style={styles.resultsHeader}>
-                <Text style={styles.resultsTitle}>
-                  Recommended Recipes ({matchedResults.length})
-                </Text>
-                <Text style={styles.matchSub}>
-                  Ranked by AI ingredient match percentage with your photo
-                </Text>
-              </View>
-
-              {matchedResults.length === 0 ? (
-                <View style={styles.noMatchBox}>
-                  <Text style={styles.noMatchIcon}>🧐</Text>
-                  <Text style={styles.noMatchTitle}>No Exact Matches Found</Text>
-                  <Text style={styles.noMatchSubtitle}>
-                    Try snapping another photo or adding common staples like flour, oil, or onions!
+            {/* Matched Recipes Results */}
+            {matchedResults && (
+              <View style={styles.resultsContainer}>
+                <View style={styles.resultsHeader}>
+                  <Text style={styles.resultsTitle}>
+                    Recommended Recipes ({matchedResults.length})
+                  </Text>
+                  <Text style={styles.matchSub}>
+                    Ranked by AI ingredient match percentage with your photo
                   </Text>
                 </View>
-              ) : (
-                matchedResults.map((recipe) => {
-                  const matchColor =
-                    recipe.matchRate >= 75
-                      ? '#2A9D8F'
-                      : recipe.matchRate >= 45
-                      ? '#E07A5F'
-                      : '#8A857D';
 
-                  return (
-                    <TouchableOpacity
-                      key={recipe.id}
-                      style={styles.recipeCard}
-                      onPress={() => navigation.navigate('RecipeDetail', { recipe })}
-                      activeOpacity={0.88}
-                    >
-                      <Image source={{ uri: recipe.image }} style={styles.recipeThumb} />
-                      <View style={styles.recipeInfo}>
-                        <View style={styles.titleRow}>
-                          <Text style={styles.recipeTitle} numberOfLines={1}>
-                            {recipe.title}
-                          </Text>
-                          <View style={[styles.matchBadge, { backgroundColor: matchColor }]}>
-                            <Text style={styles.matchBadgeText}>{recipe.matchRate}% Match</Text>
+                {matchedResults.length === 0 ? (
+                  <View style={styles.noMatchBox}>
+                    <Ionicons name="search-outline" size={38} color="#8A857D" style={{ marginBottom: 8 }} />
+                    <Text style={styles.noMatchTitle}>No Exact Matches Found</Text>
+                    <Text style={styles.noMatchSubtitle}>
+                      Try snapping another photo or adding common staples like flour, oil, or onions!
+                    </Text>
+                  </View>
+                ) : (
+                  matchedResults.map((recipe) => {
+                    const matchColor =
+                      recipe.matchRate >= 75
+                        ? '#2A9D8F'
+                        : recipe.matchRate >= 45
+                        ? '#E07A5F'
+                        : '#8A857D';
+
+                    return (
+                      <TouchableOpacity
+                        key={recipe.id}
+                        style={styles.recipeCard}
+                        onPress={() => navigation.navigate('RecipeDetail', { recipe })}
+                        activeOpacity={0.88}
+                      >
+                        <Image source={{ uri: recipe.image }} style={styles.recipeThumb} />
+                        <View style={styles.recipeInfo}>
+                          <View style={styles.titleRow}>
+                            <Text style={styles.recipeTitle} numberOfLines={1}>
+                              {recipe.title}
+                            </Text>
+                            <View style={[styles.matchBadge, { backgroundColor: matchColor }]}>
+                              <Text style={styles.matchBadgeText}>{recipe.matchRate}% Match</Text>
+                            </View>
+                          </View>
+                          <View style={styles.recipeMetaRow}>
+                            <Text style={styles.recipeMetaText}>{recipe.cuisine}</Text>
+                            <Text style={styles.recipeMetaDot}>•</Text>
+                            <Ionicons name="time-outline" size={12} color="#8A857D" style={{ marginRight: 2 }} />
+                            <Text style={styles.recipeMetaText}>{recipe.cookTime || recipe.totalTime || '40 min'}</Text>
+                            <Text style={styles.recipeMetaDot}>•</Text>
+                            <Ionicons name="flame-outline" size={12} color="#8A857D" style={{ marginRight: 2 }} />
+                            <Text style={styles.recipeMetaText}>{recipe.baseCalories} kcal</Text>
+                          </View>
+
+                          {/* Ingredients Breakdown */}
+                          <View style={styles.matchBreakdownBox}>
+                            <View style={styles.matchLine}>
+                              <Ionicons name="checkmark-circle" size={12} color="#2A9D8F" style={{ marginRight: 4 }} />
+                              <Text style={styles.matchedText} numberOfLines={2}>
+                                <Text style={{ fontWeight: '800', color: '#2A9D8F' }}>Ready in pantry: </Text>
+                                {recipe.matchedIngredients?.join(', ') || `${recipe.matchedCount} ingredients`}
+                              </Text>
+                            </View>
+                            {recipe.missingIngredients && recipe.missingIngredients.length > 0 && (
+                              <View style={[styles.matchLine, { marginTop: 4 }]}>
+                                <Ionicons name="alert-circle" size={12} color="#E07A5F" style={{ marginRight: 4 }} />
+                                <Text style={styles.missingText} numberOfLines={1}>
+                                  <Text style={{ fontWeight: '800', color: '#E07A5F' }}>Missing: </Text>
+                                  {recipe.missingIngredients.slice(0, 3).join(', ')}
+                                  {recipe.missingIngredients.length > 3
+                                    ? ` +${recipe.missingIngredients.length - 3} more`
+                                    : ''}
+                                </Text>
+                              </View>
+                            )}
+                          </View>
+
+                          <View style={styles.cookActionRow}>
+                            <Text style={styles.cookActionText}>Cook this recipe</Text>
+                            <Ionicons name="arrow-forward" size={11} color="#E07A5F" style={{ marginLeft: 4 }} />
                           </View>
                         </View>
-                        <Text style={styles.recipeMeta}>
-                          {recipe.cuisine} • ⏱ {recipe.cookTime || recipe.totalTime || '40 min'} • {recipe.baseCalories} kcal
-                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })
+                )}
+              </View>
+            )}
 
-                        {/* Ingredients Breakdown */}
-                        <View style={styles.matchBreakdownBox}>
-                          <Text style={styles.matchedText} numberOfLines={2}>
-                            <Text style={{ fontWeight: '800', color: '#2A9D8F' }}>✓ Ready in pantry: </Text>
-                            {recipe.matchedIngredients?.join(', ') || `${recipe.matchedCount} ingredients`}
-                          </Text>
-                          {recipe.missingIngredients && recipe.missingIngredients.length > 0 && (
-                            <Text style={styles.missingText} numberOfLines={1}>
-                              <Text style={{ fontWeight: '800', color: '#E07A5F' }}>⚠️ Missing: </Text>
-                              {recipe.missingIngredients.slice(0, 3).join(', ')}
-                              {recipe.missingIngredients.length > 3
-                                ? ` +${recipe.missingIngredients.length - 3} more`
-                                : ''}
-                            </Text>
-                          )}
-                        </View>
+            <View style={{ height: 30 }} />
+          </ScrollView>
 
-                        <View style={styles.cookActionRow}>
-                          <Text style={styles.cookActionText}>Cook this recipe ➔</Text>
-                        </View>
-                      </View>
-                    </TouchableOpacity>
-                  );
-                })
-              )}
-            </View>
-          )}
-
-          <View style={{ height: 30 }} />
-        </ScrollView>
-
-        <BottomTabBar
-          activeTab="Scan"
-          onTabPress={(tabKey) => {
-            if (tabKey === 'Home') navigation.navigate('Home');
-            else if (tabKey === 'Favorites') navigation.navigate('Favorites');
-            else if (tabKey === 'Profile') navigation.navigate('Profile');
-          }}
-        />
-      </View>
+          <BottomTabBar
+            activeTab="Scan"
+            onTabPress={(tabKey) => {
+              if (tabKey === 'Home') navigation.navigate('Home');
+              else if (tabKey === 'Favorites') navigation.navigate('Favorites');
+              else if (tabKey === 'Chat') navigation.navigate('Chat');
+              else if (tabKey === 'Profile') navigation.navigate('Profile');
+            }}
+          />
+        </View>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
@@ -664,11 +709,15 @@ const styles = StyleSheet.create({
     paddingTop: 16,
     paddingBottom: 14,
   },
+  headerTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 4,
+  },
   headerTitle: {
     fontSize: 24,
     fontWeight: '800',
     color: '#2B2B2B',
-    marginBottom: 4,
   },
   headerSubtitle: {
     fontSize: 13,
@@ -811,7 +860,9 @@ const styles = StyleSheet.create({
   actionBtnSecondaryMenu: {
     marginTop: 8,
     paddingVertical: 8,
+    flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
   },
   secondaryMenuText: {
     fontSize: 11,
@@ -821,11 +872,15 @@ const styles = StyleSheet.create({
   scenarioSection: {
     marginBottom: 16,
   },
+  scenarioLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 8,
+  },
   scenarioLabel: {
     fontSize: 12,
     fontWeight: '700',
     color: '#6E665E',
-    marginBottom: 8,
   },
   scenarioScroll: {
     flexDirection: 'row',
@@ -959,6 +1014,11 @@ const styles = StyleSheet.create({
     shadowRadius: 6,
     shadowOffset: { width: 0, height: 3 },
   },
+  analyzeBtnContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   analyzeBtnText: {
     color: '#FFFFFF',
     fontSize: 15,
@@ -1051,6 +1111,21 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: '800',
   },
+  recipeMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 4,
+    flexWrap: 'wrap',
+  },
+  recipeMetaText: {
+    fontSize: 11,
+    color: '#8A857D',
+  },
+  recipeMetaDot: {
+    fontSize: 11,
+    color: '#8A857D',
+    marginHorizontal: 4,
+  },
   recipeMeta: {
     fontSize: 11,
     color: '#8A857D',
@@ -1139,16 +1214,21 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#F0EBE1',
   },
+  matchLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
   matchedText: {
     fontSize: 11,
     color: '#3A5A40',
     lineHeight: 15,
+    flex: 1,
   },
   missingText: {
     fontSize: 11,
     color: '#8C5335',
     lineHeight: 15,
-    marginTop: 3,
+    flex: 1,
   },
   cookActionRow: {
     alignSelf: 'flex-start',
@@ -1159,6 +1239,8 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
     borderRadius: 6,
     marginTop: 2,
+    flexDirection: 'row',
+    alignItems: 'center',
   },
   cookActionText: {
     color: '#E07A5F',

@@ -6,20 +6,23 @@ import {
   StyleSheet,
   ScrollView,
   Alert,
-  SafeAreaView,
   Modal,
+  Platform,
+  KeyboardAvoidingView,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
 import { useRecipes } from '../context/RecipeContext';
 import BottomTabBar from '../components/BottomTabBar';
 
 const DIETARY_OPTIONS = [
-  { id: 'Vegetarian', label: 'Vegetarian', icon: '🥗', desc: 'No meat, poultry, or seafood' },
-  { id: 'Vegan', label: 'Vegan', icon: '🌱', desc: 'Strictly 100% plant-based ingredients' },
-  { id: 'Gluten-Free', label: 'Gluten-Free', icon: '🌾', desc: 'No wheat, barley, rye, or gluten' },
-  { id: 'Dairy-Free', label: 'Dairy-Free', icon: '🥛', desc: 'No milk, butter, cheese, or lactose' },
-  { id: 'Low-Carb', label: 'Keto / Low-Carb', icon: '🥑', desc: 'High healthy fats, minimal carbohydrates' },
-  { id: 'Halal', label: 'Halal', icon: '🌙', desc: 'Compliant with Islamic dietary laws' },
-  { id: 'Nut-Free', label: 'Nut-Free', icon: '🥜', desc: 'Safe from tree nuts and peanuts' },
+  { id: 'Vegetarian', label: 'Vegetarian', iconName: 'leaf-outline', desc: 'No meat, poultry, or seafood' },
+  { id: 'Vegan', label: 'Vegan', iconName: 'leaf', desc: 'Strictly 100% plant-based ingredients' },
+  { id: 'Gluten-Free', label: 'Gluten-Free', iconName: 'shield-checkmark-outline', desc: 'No wheat, barley, rye, or gluten' },
+  { id: 'Dairy-Free', label: 'Dairy-Free', iconName: 'water-outline', desc: 'No milk, butter, cheese, or lactose' },
+  { id: 'Low-Carb', label: 'Keto / Low-Carb', iconName: 'fitness-outline', desc: 'High healthy fats, minimal carbohydrates' },
+  { id: 'Halal', label: 'Halal', iconName: 'checkmark-circle-outline', desc: 'Compliant with Islamic dietary laws' },
+  { id: 'Nut-Free', label: 'Nut-Free', iconName: 'alert-circle-outline', desc: 'Safe from tree nuts and peanuts' },
 ];
 
 export default function ProfileScreen({ navigation }) {
@@ -37,7 +40,7 @@ export default function ProfileScreen({ navigation }) {
     const nextSystem = measurementSystem === 'Metric' ? 'Imperial' : 'Metric';
     setMeasurementSystem(nextSystem);
     Alert.alert(
-      'Measurement System Updated 📏',
+      'Measurement System Updated',
       `All recipe ingredients will now automatically adapt to the ${nextSystem} system (${
         nextSystem === 'Metric' ? 'Grams, Milliliters, Celsius' : 'Ounces, Cups, Fahrenheit'
       }).`
@@ -47,7 +50,7 @@ export default function ProfileScreen({ navigation }) {
   const menuItems = [
     {
       title: 'Account Details',
-      icon: '👤',
+      iconName: 'person-outline',
       action: () =>
         Alert.alert(
           'Account Details',
@@ -56,21 +59,21 @@ export default function ProfileScreen({ navigation }) {
     },
     {
       title: 'Dietary Preferences',
-      icon: '🥗',
+      iconName: 'nutrition-outline',
       badge: dietaryPreferences.length > 0 ? `${dietaryPreferences.length} Selected` : 'None',
       highlight: dietaryPreferences.length > 0,
       action: () => setShowDietaryModal(true),
     },
     {
       title: 'Measurement System',
-      icon: '📏',
+      iconName: 'speedometer-outline',
       badge: measurementSystem,
       highlight: true,
       action: handleToggleMeasurement,
     },
     {
       title: 'Language',
-      icon: '🌐',
+      iconName: 'language-outline',
       badge: userProfile.language,
       action: () =>
         Alert.alert(
@@ -80,7 +83,7 @@ export default function ProfileScreen({ navigation }) {
     },
     {
       title: 'App Settings',
-      icon: '⚙️',
+      iconName: 'settings-outline',
       action: () =>
         Alert.alert(
           'App Settings',
@@ -89,7 +92,7 @@ export default function ProfileScreen({ navigation }) {
     },
     {
       title: 'Help & Support',
-      icon: '❓',
+      iconName: 'help-circle-outline',
       action: () =>
         Alert.alert(
           'RecipEase Support',
@@ -98,7 +101,7 @@ export default function ProfileScreen({ navigation }) {
     },
     {
       title: 'Log Out',
-      icon: '🚪',
+      iconName: 'log-out-outline',
       action: () =>
         Alert.alert('Log Out', 'Are you sure you want to log out?', [
           { text: 'Cancel', style: 'cancel' },
@@ -108,7 +111,7 @@ export default function ProfileScreen({ navigation }) {
   ];
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
       <View style={styles.container}>
         <ScrollView style={styles.scrollContent} showsVerticalScrollIndicator={false}>
           {/* Header Title */}
@@ -117,7 +120,7 @@ export default function ProfileScreen({ navigation }) {
           {/* User Profile Card */}
           <View style={styles.profileCard}>
             <View style={styles.avatar}>
-              <Text style={styles.avatarIcon}>👤</Text>
+              <Ionicons name="person" size={26} color="#706A60" />
             </View>
             <View style={styles.userInfo}>
               <Text style={styles.userName}>{userProfile.name}</Text>
@@ -129,14 +132,17 @@ export default function ProfileScreen({ navigation }) {
           <View style={styles.dietaryOverviewCard}>
             <View style={styles.dietaryHeaderRow}>
               <View style={styles.dietaryTitleRow}>
-                <Text style={styles.dietarySectionIcon}>🥗</Text>
+                <Ionicons name="nutrition-outline" size={20} color="#2A9D8F" style={{ marginRight: 8 }} />
                 <Text style={styles.dietarySectionTitle}>Dietary Preferences</Text>
               </View>
               <TouchableOpacity
                 onPress={() => setShowDietaryModal(true)}
                 activeOpacity={0.7}
               >
-                <Text style={styles.dietaryEditLink}>Customize ✏️</Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                  <Text style={styles.dietaryEditLink}>Customize</Text>
+                  <Ionicons name="create-outline" size={14} color="#E07A5F" style={{ marginLeft: 4 }} />
+                </View>
               </TouchableOpacity>
             </View>
 
@@ -155,7 +161,12 @@ export default function ProfileScreen({ navigation }) {
                       onPress={() => setShowDietaryModal(true)}
                       activeOpacity={0.8}
                     >
-                      <Text style={styles.dietaryPillIcon}>{opt?.icon || '🥗'}</Text>
+                      <Ionicons
+                        name={opt?.iconName || 'leaf-outline'}
+                        size={14}
+                        color="#2A9D8F"
+                        style={{ marginRight: 6 }}
+                      />
                       <Text style={styles.dietaryPillText}>{pref}</Text>
                     </TouchableOpacity>
                   );
@@ -166,7 +177,7 @@ export default function ProfileScreen({ navigation }) {
 
           {/* Preference Info Banner */}
           <View style={styles.infoBanner}>
-            <Text style={styles.infoBannerIcon}>💡</Text>
+            <Ionicons name="bulb-outline" size={18} color="#D97706" style={{ marginRight: 8 }} />
             <Text style={styles.infoBannerText}>
               Universal Recipe Localization is active. Changing the measurement system below
               automatically adapts every recipe in real-time.
@@ -187,7 +198,7 @@ export default function ProfileScreen({ navigation }) {
                 activeOpacity={0.7}
               >
                 <View style={styles.menuLeft}>
-                  <Text style={styles.menuIcon}>{item.icon}</Text>
+                  <Ionicons name={item.iconName} size={20} color="#E07A5F" style={{ marginRight: 12 }} />
                   <Text style={styles.menuTitle}>{item.title}</Text>
                 </View>
 
@@ -209,7 +220,7 @@ export default function ProfileScreen({ navigation }) {
                       </Text>
                     </View>
                   )}
-                  <Text style={styles.arrow}>›</Text>
+                  <Ionicons name="chevron-forward" size={18} color="#8A857D" />
                 </View>
               </TouchableOpacity>
             ))}
@@ -231,85 +242,98 @@ export default function ProfileScreen({ navigation }) {
           transparent={true}
           onRequestClose={() => setShowDietaryModal(false)}
         >
-          <View style={styles.modalOverlay}>
-            <View style={styles.modalContent}>
-              {/* Modal Header */}
-              <View style={styles.modalHeader}>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.modalTitle}>🥗 Dietary Preferences</Text>
-                  <Text style={styles.modalSubtitle}>
-                    Select your lifestyle choices & restrictions
-                  </Text>
+          <KeyboardAvoidingView
+            style={{ flex: 1 }}
+            behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          >
+            <View style={styles.modalOverlay}>
+              <View style={styles.modalContent}>
+                {/* Modal Header */}
+                <View style={styles.modalHeader}>
+                  <View style={{ flex: 1 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                      <Ionicons name="nutrition-outline" size={22} color="#2A9D8F" style={{ marginRight: 8 }} />
+                      <Text style={styles.modalTitle}>Dietary Preferences</Text>
+                    </View>
+                    <Text style={styles.modalSubtitle}>
+                      Select your lifestyle choices & restrictions
+                    </Text>
+                  </View>
+                  <TouchableOpacity
+                    style={styles.modalCloseBtn}
+                    onPress={() => setShowDietaryModal(false)}
+                    activeOpacity={0.7}
+                  >
+                    <Ionicons name="close" size={20} color="#8A857D" />
+                  </TouchableOpacity>
                 </View>
-                <TouchableOpacity
-                  style={styles.modalCloseBtn}
-                  onPress={() => setShowDietaryModal(false)}
-                  activeOpacity={0.7}
-                >
-                  <Text style={styles.modalCloseText}>✕</Text>
-                </TouchableOpacity>
-              </View>
 
-              {/* Options List */}
-              <ScrollView style={styles.modalScroll} showsVerticalScrollIndicator={false}>
-                {DIETARY_OPTIONS.map((opt) => {
-                  const isSelected = dietaryPreferences.includes(opt.id);
-                  return (
-                    <TouchableOpacity
-                      key={opt.id}
-                      style={[
-                        styles.dietaryOptionCard,
-                        isSelected && styles.dietaryOptionCardSelected,
-                      ]}
-                      onPress={() => toggleDietaryPreference(opt.id)}
-                      activeOpacity={0.7}
-                    >
-                      <Text style={styles.dietaryOptionIcon}>{opt.icon}</Text>
-                      <View style={{ flex: 1, marginRight: 8 }}>
-                        <Text
+                {/* Options List */}
+                <ScrollView style={styles.modalScroll} showsVerticalScrollIndicator={false}>
+                  {DIETARY_OPTIONS.map((opt) => {
+                    const isSelected = dietaryPreferences.includes(opt.id);
+                    return (
+                      <TouchableOpacity
+                        key={opt.id}
+                        style={[
+                          styles.dietaryOptionCard,
+                          isSelected && styles.dietaryOptionCardSelected,
+                        ]}
+                        onPress={() => toggleDietaryPreference(opt.id)}
+                        activeOpacity={0.7}
+                      >
+                        <Ionicons
+                          name={opt.iconName}
+                          size={22}
+                          color="#2A9D8F"
+                          style={{ marginRight: 12 }}
+                        />
+                        <View style={{ flex: 1, marginRight: 8 }}>
+                          <Text
+                            style={[
+                              styles.dietaryOptionLabel,
+                              isSelected && styles.dietaryOptionLabelSelected,
+                            ]}
+                          >
+                            {opt.label}
+                          </Text>
+                          <Text style={styles.dietaryOptionDesc}>{opt.desc}</Text>
+                        </View>
+
+                        <View
                           style={[
-                            styles.dietaryOptionLabel,
-                            isSelected && styles.dietaryOptionLabelSelected,
+                            styles.dietaryCheckbox,
+                            isSelected && styles.dietaryCheckboxSelected,
                           ]}
                         >
-                          {opt.label}
-                        </Text>
-                        <Text style={styles.dietaryOptionDesc}>{opt.desc}</Text>
-                      </View>
+                          {isSelected && <Ionicons name="checkmark" size={14} color="#FFFFFF" />}
+                        </View>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
 
-                      <View
-                        style={[
-                          styles.dietaryCheckbox,
-                          isSelected && styles.dietaryCheckboxSelected,
-                        ]}
-                      >
-                        {isSelected && <Text style={styles.dietaryCheckmark}>✓</Text>}
-                      </View>
-                    </TouchableOpacity>
-                  );
-                })}
-              </ScrollView>
-
-              {/* Save Button */}
-              <TouchableOpacity
-                style={styles.modalSaveBtn}
-                onPress={() => {
-                  setShowDietaryModal(false);
-                  Alert.alert(
-                    'Preferences Saved! 🥗',
-                    `Your active dietary lifestyle: ${
-                      dietaryPreferences.length > 0 ? dietaryPreferences.join(', ') : 'None'
-                    }.`
-                  );
-                }}
-                activeOpacity={0.8}
-              >
-                <Text style={styles.modalSaveBtnText}>
-                  Save Preferences ({dietaryPreferences.length})
-                </Text>
-              </TouchableOpacity>
+                {/* Save Button */}
+                <TouchableOpacity
+                  style={styles.modalSaveBtn}
+                  onPress={() => {
+                    setShowDietaryModal(false);
+                    Alert.alert(
+                      'Preferences Saved!',
+                      `Your active dietary lifestyle: ${
+                        dietaryPreferences.length > 0 ? dietaryPreferences.join(', ') : 'None'
+                      }.`
+                    );
+                  }}
+                  activeOpacity={0.8}
+                >
+                  <Text style={styles.modalSaveBtnText}>
+                    Save Preferences ({dietaryPreferences.length})
+                  </Text>
+                </TouchableOpacity>
+              </View>
             </View>
-          </View>
+          </KeyboardAvoidingView>
         </Modal>
 
         <BottomTabBar
@@ -318,6 +342,7 @@ export default function ProfileScreen({ navigation }) {
             if (tab === 'Home') navigation.navigate('Home');
             else if (tab === 'Favorites') navigation.navigate('Favorites');
             else if (tab === 'Scan') navigation.navigate('Scan');
+            else if (tab === 'Chat') navigation.navigate('Chat');
           }}
         />
       </View>

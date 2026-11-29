@@ -5,6 +5,10 @@ export const RECIPES = [
     category: 'Dessert',
     cuisine: 'Turkish',
     dietary: ['Vegetarian', 'Halal'],
+    tags: {
+      dietary: ['Vegetarian', 'Halal'],
+      equipment: ['One-Pot'],
+    },
     prepTime: '40 min',
     cookTime: '60 min',
     totalTime: '100 min',
@@ -48,6 +52,10 @@ export const RECIPES = [
     category: 'Main Dish',
     cuisine: 'Korean',
     dietary: ['Gluten-Free', 'Dairy-Free', 'Halal'],
+    tags: {
+      dietary: ['Gluten-Free', 'Dairy-Free', 'Halal'],
+      equipment: ['No-Oven', 'One-Pot'],
+    },
     prepTime: '30 min',
     cookTime: '20 min',
     totalTime: '50 min',
@@ -90,6 +98,10 @@ export const RECIPES = [
     category: 'Dessert',
     cuisine: 'Italian',
     dietary: ['Vegetarian', 'Halal'],
+    tags: {
+      dietary: ['Vegetarian', 'Halal'],
+      equipment: ['No-Oven', 'No-Stove', 'No-Cook'],
+    },
     prepTime: '30 min',
     cookTime: '0 min',
     totalTime: '30 min (+4h chill)',
@@ -130,6 +142,10 @@ export const RECIPES = [
     category: 'Main Dish',
     cuisine: 'Mexican',
     dietary: ['Halal'],
+    tags: {
+      dietary: ['Halal'],
+      equipment: ['Air-Fryer', 'One-Pot'],
+    },
     prepTime: '25 min',
     cookTime: '25 min',
     totalTime: '50 min',
@@ -158,7 +174,7 @@ export const RECIPES = [
       { name: 'Fresh Lemon / Lime Juice', amount: 0.5, unit: 'piece', substitute: '1 tbsp bottled lime juice' },
     ],
     steps: [
-      'Lightly brush mini tortillas with oil and drape them over oven rack wire grates facing downward. Bake at 180°C (350°F) for 5-7 minutes until crisp and held in taco form. Remove and cool.',
+      'Lightly brush mini tortillas with oil and drape them over oven rack or place in air-fryer basket at 180°C (350°F) for 5-7 minutes until crisp and held in taco form. Remove and cool.',
       'Heat olive oil in a skillet over medium heat. Add ground beef and sauté, breaking it into fine crumbles until browned.',
       'Add finely diced yellow onion and sauté until tender and translucent.',
       'Stir in tomato paste, hot sauce, and pureed tomato. Simmer gently until juices evaporate and a luscious meat sauce forms.',
@@ -172,7 +188,11 @@ export const RECIPES = [
     title: 'French Baked Ratatouille',
     category: 'Vegetarian',
     cuisine: 'French',
-    dietary: ['Vegetarian', 'Gluten-Free', 'Halal'],
+    dietary: ['Vegetarian', 'Vegan', 'Gluten-Free', 'Halal', 'Dairy-Free'],
+    tags: {
+      dietary: ['Vegetarian', 'Vegan', 'Gluten-Free', 'Dairy-Free', 'Halal'],
+      equipment: ['One-Pot'],
+    },
     prepTime: '20 min',
     cookTime: '45 min',
     totalTime: '65 min',
@@ -216,6 +236,10 @@ export const RECIPES = [
     category: 'Main Dish',
     cuisine: 'Thai',
     dietary: ['Dairy-Free', 'Gluten-Free', 'Halal'],
+    tags: {
+      dietary: ['Dairy-Free', 'Gluten-Free', 'Halal'],
+      equipment: ['No-Oven', 'One-Pot'],
+    },
     prepTime: '15 min',
     cookTime: '10 min',
     totalTime: '25 min',
@@ -257,6 +281,10 @@ export const RECIPES = [
     category: 'Main Dish',
     cuisine: 'Turkish',
     dietary: ['Halal'],
+    tags: {
+      dietary: ['Halal'],
+      equipment: ['No-Oven', 'One-Pot'],
+    },
     prepTime: '35 min',
     cookTime: '30 min',
     totalTime: '65 min',
@@ -294,6 +322,80 @@ export const RECIPES = [
       'To build the Yağlama: Lay one warm flatbread on a wide plate, ladle warm ground beef sauce over it, and spread evenly.',
       'Stack another flatbread directly on top and repeat the layering until all flatbreads and meat sauce are used.',
       'Cut into quarters like a cake, shower with fresh chopped parsley, and serve immediately with cool garlic yogurt.'
+    ]
+  },
+  {
+    id: '8',
+    title: 'Air-Fryer Crispy Lemon Herb Salmon',
+    category: 'Main Dish',
+    cuisine: 'Mediterranean',
+    dietary: ['Keto', 'Gluten-Free', 'Dairy-Free', 'Halal'],
+    tags: {
+      dietary: ['Keto', 'Gluten-Free', 'Dairy-Free', 'Halal'],
+      equipment: ['Air-Fryer', 'No-Oven', 'No-Stove', 'One-Pot'],
+    },
+    prepTime: '10 min',
+    cookTime: '12 min',
+    totalTime: '22 min',
+    baseServings: 2,
+    baseCalories: 340,
+    image: 'https://images.unsplash.com/photo-1519708227418-c8fd9a32b7a2?w=800&q=80',
+    description: 'Tender, juicy salmon fillets with a crispy herb crust made in the air fryer with zero stove mess and ultra-fast cleanup.',
+    source: 'RecipEase Kitchen',
+    sourceUrl: 'https://recipease.app/recipes/air-fryer-salmon',
+    ingredients: [
+      { name: 'Salmon Fillets', amount: 2, unit: 'pieces (350g)', substitute: 'Trout fillets or sea bass' },
+      { name: 'Olive Oil', amount: 1.5, unit: 'tbsp', substitute: 'Avocado oil' },
+      { name: 'Lemon Juice', amount: 1, unit: 'tbsp', substitute: 'Lime juice' },
+      { name: 'Garlic Powder', amount: 0.5, unit: 'tsp', substitute: '1 fresh minced garlic clove' },
+      { name: 'Dried Oregano & Dill', amount: 1, unit: 'tsp', substitute: 'Italian seasoning or fresh herbs' },
+      { name: 'Sea Salt', amount: 0.5, unit: 'tsp', substitute: 'Pink Himalayan salt' },
+      { name: 'Black Pepper', amount: 0.25, unit: 'tsp', substitute: 'Lemon pepper seasoning' },
+    ],
+    steps: [
+      'Preheat air fryer to 200°C (390°F) for 3 minutes.',
+      'Pat salmon fillets dry with paper towels. In a small bowl, whisk olive oil, lemon juice, garlic powder, herbs, salt, and pepper.',
+      'Brush the marinade generously over all sides of the salmon fillets.',
+      'Place fillets skin-side down in the air fryer basket without overlapping.',
+      'Air fry at 200°C for 10-12 minutes until flaky and lightly golden on top. Garnish with lemon slices.'
+    ]
+  },
+  {
+    id: '9',
+    title: 'Mediterranean Avocado & Chickpea Salad Bowl',
+    category: 'Vegetarian',
+    cuisine: 'Mediterranean',
+    dietary: ['Vegan', 'Vegetarian', 'Gluten-Free', 'Dairy-Free', 'Halal'],
+    tags: {
+      dietary: ['Vegan', 'Vegetarian', 'Gluten-Free', 'Dairy-Free', 'Halal'],
+      equipment: ['No-Oven', 'No-Stove', 'No-Cook', 'One-Pot'],
+    },
+    prepTime: '12 min',
+    cookTime: '0 min',
+    totalTime: '12 min',
+    baseServings: 2,
+    baseCalories: 310,
+    image: 'https://images.unsplash.com/photo-1540420773420-3366772f4999?w=800&q=80',
+    description: 'Refreshing no-cook salad loaded with hearty chickpeas, creamy avocado, crisp cucumbers, cherry tomatoes, and a zesty lemon-dill vinaigrette.',
+    source: 'RecipEase Kitchen',
+    sourceUrl: 'https://recipease.app/recipes/mediterranean-chickpea-salad',
+    ingredients: [
+      { name: 'Canned Chickpeas', amount: 1, unit: 'can (400g, rinsed & drained)', substitute: 'White cannellini beans or edamame' },
+      { name: 'Ripe Avocado', amount: 1, unit: 'medium (diced)', substitute: 'Extra virgin olive oil + sunflower seeds' },
+      { name: 'English Cucumber', amount: 1, unit: 'medium (diced)', substitute: 'Persian mini cucumbers or zucchini rounds' },
+      { name: 'Cherry Tomatoes', amount: 1, unit: 'cup (halved)', substitute: 'Diced Roma tomatoes' },
+      { name: 'Red Onion', amount: 0.25, unit: 'medium (finely sliced)', substitute: 'Shallots or scallions' },
+      { name: 'Extra Virgin Olive Oil', amount: 2, unit: 'tbsp', substitute: 'Avocado oil' },
+      { name: 'Fresh Lemon Juice', amount: 2, unit: 'tbsp', substitute: 'Apple cider vinegar' },
+      { name: 'Fresh Parsley or Mint', amount: 0.25, unit: 'cup (chopped)', substitute: 'Fresh cilantro or dill' },
+      { name: 'Sea Salt & Black Pepper', amount: 0.5, unit: 'tsp', substitute: 'Sumac or zaatar' },
+    ],
+    steps: [
+      'Rinse and drain canned chickpeas thoroughly in a colander.',
+      'In a large mixing bowl, combine diced cucumber, cherry tomatoes, red onion, and fresh chopped parsley.',
+      'Add the drained chickpeas and gently fold in the diced avocado.',
+      'Drizzle extra virgin olive oil and fresh lemon juice over the salad. Season with sea salt and cracked black pepper.',
+      'Toss gently to combine without mashing the avocado. Serve chilled immediately.'
     ]
   }
 ];

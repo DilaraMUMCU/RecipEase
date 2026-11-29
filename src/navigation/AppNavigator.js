@@ -6,6 +6,7 @@ import RecipeDetailScreen from '../screens/RecipeDetailScreen';
 import FavoritesScreen from '../screens/FavoritesScreen';
 import ProfileScreen from '../screens/ProfileScreen';
 import ScanScreen from '../screens/ScanScreen';
+import AiChatScreen from '../screens/AiChatScreen';
 
 const Stack = createNativeStackNavigator();
 
@@ -39,6 +40,16 @@ export default function AppNavigator() {
         <Stack.Screen
           name="Scan"
           component={ScanScreen}
+          options={{ headerShown: false }}
+        />
+        <Stack.Screen
+          name="Chat"
+          component={AiChatScreen}
+          options={{ headerShown: false }}
+        />
+        <Stack.Screen
+          name="AiChat"
+          component={AiChatScreen}
           options={{ headerShown: false }}
         />
         <Stack.Screen

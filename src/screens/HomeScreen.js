@@ -8,13 +8,27 @@ import {
   StyleSheet,
   TextInput,
   ScrollView,
-  SafeAreaView,
   ActivityIndicator,
+  Modal,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useRecipes } from '../context/RecipeContext';
 import BottomTabBar from '../components/BottomTabBar';
 
 const CATEGORIES = ['All', 'Turkish', 'Asian', 'Main Dish', 'Dessert', 'Vegetarian'];
+
+// Robust locale-safe normalization (prevents Turkish dotted/dotless I collision bugs)
+export const safeNormalizeText = (str) =>
+  (str || '')
+    .toString()
+    .replace(/İ/g, 'i')
+    .replace(/I/g, 'i')
+    .replace(/ı/g, 'i')
+    .toLowerCase()
+    .trim();
 
 // Turkish-to-English search dictionary for bilingual seamless search
 const SEARCH_SYNONYMS = {
@@ -51,6 +65,23 @@ const SEARCH_SYNONYMS = {
   börek: 'pastry',
 };
 
+export const FILTER_TAGS = [
+  // Dietary Tags
+  { id: 'Vegan', label: 'Vegan', icon: 'leaf', iconType: 'mci', type: 'dietary' },
+  { id: 'Vegetarian', label: 'Vegetarian', icon: 'nutrition-outline', iconType: 'ion', type: 'dietary' },
+  { id: 'Halal', label: 'Halal', icon: 'moon-outline', iconType: 'ion', type: 'dietary' },
+  { id: 'Gluten-Free', label: 'Gluten-Free', icon: 'grain', iconType: 'mci', type: 'dietary' },
+  { id: 'Dairy-Free', label: 'Dairy-Free', icon: 'cup-water', iconType: 'mci', type: 'dietary' },
+  { id: 'Keto', label: 'Keto', icon: 'scale-outline', iconType: 'ion', type: 'dietary' },
+
+  // Equipment Tags
+  { id: 'No-Oven', label: 'No-Oven', icon: 'flame-outline', iconType: 'ion', type: 'equipment' },
+  { id: 'No-Stove', label: 'No-Stove', icon: 'speedometer-outline', iconType: 'ion', type: 'equipment' },
+  { id: 'One-Pot', label: 'One-Pot', icon: 'pot-steam', iconType: 'mci', type: 'equipment' },
+  { id: 'Air-Fryer', label: 'Air-Fryer', icon: 'fan', iconType: 'mci', type: 'equipment' },
+  { id: 'No-Cook', label: 'No-Cook', icon: 'snow-outline', iconType: 'ion', type: 'equipment' },
+];
+
 export default function HomeScreen({ navigation }) {
   const {
     recipes,
@@ -58,13 +89,49 @@ export default function HomeScreen({ navigation }) {
     toggleFavorite,
     userProfile,
     dietaryPreferences,
+    selectedTags = [],
+    toggleTagFilter,
+    clearTagFilters,
+    recipeMatchesTags,
     isApiLoading,
     apiStatusMessage,
     searchApiRecipes,
     loadMoreApiRecipes,
+    importRecipe,
+    isImporting,
   } = useRecipes();
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All');
+
+  // Universal Recipe Import Modal State
+  const [importModalVisible, setImportModalVisible] = useState(false);
+  const [importUrl, setImportUrl] = useState('');
+  const [importedRecipePreview, setImportedRecipePreview] = useState(null);
+  const [localImportError, setLocalImportError] = useState('');
+
+  const handleImportSubmit = async (urlToImport = importUrl) => {
+    const trimmed = (urlToImport || '').trim();
+    if (!trimmed) {
+      setLocalImportError('Please enter a valid recipe web link (http:// or https://).');
+      return;
+    }
+    setLocalImportError('');
+    try {
+      const result = await importRecipe(trimmed);
+      if (result) {
+        setImportedRecipePreview(result);
+      }
+    } catch (err) {
+      setLocalImportError(err.message || 'Failed to import recipe.');
+    }
+  };
+
+  const handleCloseImportModal = () => {
+    setImportModalVisible(false);
+    setImportUrl('');
+    setImportedRecipePreview(null);
+    setLocalImportError('');
+  };
 
   // Automatically fetch matching recipes from TheMealDB API as the user types
   useEffect(() => {
@@ -79,10 +146,14 @@ export default function HomeScreen({ navigation }) {
     return () => clearTimeout(timer);
   }, [searchQuery]);
 
-  // Filter recipes dynamically based on search query (bilingual support) and category
+  // Filter recipes dynamically based on search query, category, and multi-select tags (AND logic)
   const filteredRecipes = useMemo(() => {
     const rawQuery = searchQuery.trim().toLowerCase();
-    if (!rawQuery && selectedCategory === 'All') return recipes;
+    const hasSearch = rawQuery.length > 0;
+    const hasCategory = selectedCategory !== 'All';
+    const hasTags = selectedTags.length > 0;
+
+    if (!hasSearch && !hasCategory && !hasTags) return recipes;
 
     // Check if the query has a known Turkish synonym
     const mappedQuery = SEARCH_SYNONYMS[rawQuery] || rawQuery;
@@ -90,7 +161,7 @@ export default function HomeScreen({ navigation }) {
     return recipes.filter((recipe) => {
       // 1. Search Query Matching
       let matchesSearch = true;
-      if (rawQuery.length > 0) {
+      if (hasSearch) {
         const titleMatch =
           recipe.title.toLowerCase().includes(rawQuery) ||
           recipe.title.toLowerCase().includes(mappedQuery);
@@ -120,17 +191,24 @@ export default function HomeScreen({ navigation }) {
           titleMatch || cuisineMatch || descMatch || categoryMatch || ingredientMatch;
       }
 
-      // 2. Category Matching
+      // 2. Category Matching (Locale-Safe)
       let matchesCategory = true;
-      if (selectedCategory !== 'All') {
+      if (hasCategory) {
+        const normSelected = safeNormalizeText(selectedCategory);
         matchesCategory =
-          recipe.category.toLowerCase() === selectedCategory.toLowerCase() ||
-          recipe.cuisine.toLowerCase() === selectedCategory.toLowerCase();
+          safeNormalizeText(recipe.category) === normSelected ||
+          safeNormalizeText(recipe.cuisine) === normSelected;
       }
 
-      return matchesSearch && matchesCategory;
+      // 3. Multi-Select Tag Matching (AND logic across all selected tags)
+      let matchesTags = true;
+      if (hasTags && recipeMatchesTags) {
+        matchesTags = recipeMatchesTags(recipe, selectedTags);
+      }
+
+      return matchesSearch && matchesCategory && matchesTags;
     });
-  }, [recipes, searchQuery, selectedCategory]);
+  }, [recipes, searchQuery, selectedCategory, selectedTags, recipeMatchesTags]);
 
   const initials = useMemo(() => {
     if (!userProfile?.name) return 'DM';
@@ -159,7 +237,15 @@ export default function HomeScreen({ navigation }) {
 
           {item.isApiRecipe && (
             <View style={styles.badgeApi}>
-              <Text style={styles.badgeApiText}>🌐 Live API</Text>
+              <Ionicons name="cloud-outline" size={11} color="#2A9D8F" style={{ marginRight: 4 }} />
+              <Text style={styles.badgeApiText}>Live API</Text>
+            </View>
+          )}
+
+          {item.isImportedRecipe && (
+            <View style={styles.badgeImported}>
+              <Ionicons name="link-outline" size={11} color="#E76F51" style={{ marginRight: 4 }} />
+              <Text style={styles.badgeImportedText}>Web Import</Text>
             </View>
           )}
 
@@ -168,7 +254,11 @@ export default function HomeScreen({ navigation }) {
             onPress={() => toggleFavorite(item.id)}
             hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
           >
-            <Text style={styles.cardHeartIcon}>{favorited ? '❤️' : '🤍'}</Text>
+            <Ionicons
+              name={favorited ? 'heart' : 'heart-outline'}
+              size={18}
+              color={favorited ? '#E63946' : '#8A857D'}
+            />
           </TouchableOpacity>
         </View>
 
@@ -180,59 +270,95 @@ export default function HomeScreen({ navigation }) {
 
           <View style={styles.metaRow}>
             <View style={styles.metaItem}>
-              <Text style={styles.metaIcon}>⏱️</Text>
+              <Ionicons name="time-outline" size={13} color="#8A857D" style={{ marginRight: 4 }} />
               <Text style={styles.metaText}>{item.totalTime || item.cookTime || '40 min'}</Text>
             </View>
             <View style={styles.metaItem}>
-              <Text style={styles.metaIcon}>🔥</Text>
+              <Ionicons name="flame-outline" size={13} color="#E76F51" style={{ marginRight: 4 }} />
               <Text style={styles.metaText}>{item.baseCalories} kcal</Text>
             </View>
             <View style={styles.metaItem}>
-              <Text style={styles.metaIcon}>👤</Text>
+              <Ionicons name="people-outline" size={13} color="#8A857D" style={{ marginRight: 4 }} />
               <Text style={styles.metaText}>{item.baseServings} portions</Text>
             </View>
           </View>
 
-          {item.dietary && item.dietary.length > 0 && (
-            <View style={styles.cardDietaryRow}>
-              {item.dietary.map((d, i) => {
-                const isPrefActive = dietaryPreferences?.includes(d);
-                return (
-                  <View
-                    key={i}
-                    style={[
-                      styles.cardDietaryBadge,
-                      isPrefActive && styles.cardDietaryBadgeActive,
-                    ]}
-                  >
-                    <Text
+          {/* Tag Badges: Dietary & Equipment Multi-Dimensional Badges */}
+          {(() => {
+            const dietary = item.tags?.dietary || item.dietary || [];
+            const equipment = item.tags?.equipment || [];
+            if (dietary.length === 0 && equipment.length === 0) return null;
+
+            return (
+              <View style={styles.cardTagsContainer}>
+                {dietary.map((d, i) => {
+                  const isFilterActive = selectedTags.includes(d);
+                  const isPrefActive = dietaryPreferences?.includes(d);
+
+                  return (
+                    <View
+                      key={`diet-${i}`}
                       style={[
-                        styles.cardDietaryBadgeText,
-                        isPrefActive && styles.cardDietaryBadgeTextActive,
+                        styles.cardTagBadgeDietary,
+                        (isFilterActive || isPrefActive) && styles.cardTagBadgeDietaryActive,
                       ]}
                     >
-                      {d === 'Vegetarian'
-                        ? '🥗 Veg'
-                        : d === 'Gluten-Free'
-                        ? '🌾 Gluten-Free'
-                        : d === 'Dairy-Free'
-                        ? '🥛 Dairy-Free'
-                        : d === 'Halal'
-                        ? '🌙 Halal'
-                        : d}
-                    </Text>
-                  </View>
-                );
-              })}
-            </View>
-          )}
+                      <MaterialCommunityIcons
+                        name="leaf"
+                        size={11}
+                        color={isFilterActive || isPrefActive ? '#1B5E20' : '#2E7D32'}
+                        style={{ marginRight: 3 }}
+                      />
+                      <Text
+                        style={[
+                          styles.cardTagBadgeText,
+                          (isFilterActive || isPrefActive) && styles.cardTagBadgeTextActiveDietary,
+                        ]}
+                      >
+                        {d}
+                      </Text>
+                    </View>
+                  );
+                })}
+
+                {equipment.map((eq, i) => {
+                  const isFilterActive = selectedTags.includes(eq);
+
+                  return (
+                    <View
+                      key={`equip-${i}`}
+                      style={[
+                        styles.cardTagBadgeEquipment,
+                        isFilterActive && styles.cardTagBadgeEquipmentActive,
+                      ]}
+                    >
+                      <MaterialCommunityIcons
+                        name="pot-steam"
+                        size={11}
+                        color={isFilterActive ? '#BF360C' : '#E65100'}
+                        style={{ marginRight: 3 }}
+                      />
+                      <Text
+                        style={[
+                          styles.cardTagBadgeText,
+                          isFilterActive && styles.cardTagBadgeTextActiveEquipment,
+                        ]}
+                      >
+                        {eq}
+                      </Text>
+                    </View>
+                  );
+                })}
+              </View>
+            );
+          })()}
         </View>
       </TouchableOpacity>
     );
   };
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
       <View style={styles.container}>
         {/* ============================================================== */}
         {/* FIXED HEADER: Brand & Search Bar (Never remounts, smooth typing) */}
@@ -242,7 +368,7 @@ export default function HomeScreen({ navigation }) {
           <View style={styles.brandRow}>
             <View>
               <Text style={styles.greeting}>Welcome to</Text>
-              <Text style={styles.brandTitle}>RecipEase ✨</Text>
+              <Text style={styles.brandTitle}>RecipEase</Text>
             </View>
             <TouchableOpacity
               style={styles.profileAvatar}
@@ -255,7 +381,7 @@ export default function HomeScreen({ navigation }) {
 
           {/* Interactive Search Bar */}
           <View style={[styles.searchBarContainer, searchQuery.length > 0 && styles.searchBarActive]}>
-            <Text style={styles.searchIcon}>🔍</Text>
+            <Ionicons name="search" size={18} color="#9E988F" style={styles.searchIcon} />
             <TextInput
               style={styles.searchInput}
               placeholder="Search recipes, ingredients (e.g. salmon, pasta)..."
@@ -277,7 +403,7 @@ export default function HomeScreen({ navigation }) {
             ) : searchQuery.length > 0 ? (
               <TouchableOpacity onPress={handleClearSearch} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
                 <View style={styles.clearBadge}>
-                  <Text style={styles.clearSearch}>✕</Text>
+                  <Ionicons name="close-circle" size={16} color="#8A857D" />
                 </View>
               </TouchableOpacity>
             ) : null}
@@ -315,7 +441,7 @@ export default function HomeScreen({ navigation }) {
                 activeOpacity={0.85}
               >
                 <View style={styles.scanIconBox}>
-                  <Text style={styles.cameraIcon}>📸</Text>
+                  <Ionicons name="camera-outline" size={24} color="#E76F51" />
                 </View>
                 <View style={styles.scanTextBox}>
                   <Text style={styles.scanTitle}>AI Vision Pantry Scanner</Text>
@@ -323,7 +449,47 @@ export default function HomeScreen({ navigation }) {
                     Snap a photo of ingredients to get instant zero-waste recipes
                   </Text>
                 </View>
-                <Text style={styles.scanArrow}>›</Text>
+                <Ionicons name="chevron-forward" size={18} color="#554E45" style={{ marginLeft: 6 }} />
+              </TouchableOpacity>
+
+              {/* Universal Web Recipe Importer Banner */}
+              <TouchableOpacity
+                style={styles.importBanner}
+                onPress={() => {
+                  setImportModalVisible(true);
+                  setImportedRecipePreview(null);
+                  setLocalImportError('');
+                }}
+                activeOpacity={0.85}
+              >
+                <View style={styles.importIconBox}>
+                  <Ionicons name="globe-outline" size={24} color="#2A9D8F" />
+                </View>
+                <View style={styles.importTextBox}>
+                  <Text style={styles.importTitle}>Import Recipe from URL</Text>
+                  <Text style={styles.importSubtitle}>
+                    Paste any global link (Schema.org / JSON-LD) in any language
+                  </Text>
+                </View>
+                <Ionicons name="chevron-forward" size={18} color="#2A9D8F" style={{ marginLeft: 6 }} />
+              </TouchableOpacity>
+
+              {/* AI Sous-Chef Chat Banner */}
+              <TouchableOpacity
+                style={styles.chatBanner}
+                onPress={() => navigation.navigate('Chat')}
+                activeOpacity={0.85}
+              >
+                <View style={styles.chatIconBox}>
+                  <MaterialCommunityIcons name="chef-hat" size={24} color="#E76F51" />
+                </View>
+                <View style={styles.chatTextBox}>
+                  <Text style={styles.chatTitle}>Ask AI Sous-Chef Remy</Text>
+                  <Text style={styles.chatSubtitle}>
+                    Instant meal planning, custom recipes & culinary tips via Gemini 2.5 Flash
+                  </Text>
+                </View>
+                <Ionicons name="chevron-forward" size={18} color="#E76F51" style={{ marginLeft: 6 }} />
               </TouchableOpacity>
 
               {/* Category Pills */}
@@ -357,6 +523,87 @@ export default function HomeScreen({ navigation }) {
                 })}
               </ScrollView>
 
+              {/* Multi-Dimensional Tag Filter Bar (Dietary & Equipment) */}
+              <View style={styles.filterBarHeader}>
+                <View style={styles.filterBarTitleRow}>
+                  <Ionicons name="funnel-outline" size={13} color="#8A857D" style={{ marginRight: 4 }} />
+                  <Text style={styles.filterBarTitle}>Diet & Equipment</Text>
+                  {selectedTags.length > 0 && (
+                    <View style={styles.activeTagBadge}>
+                      <Text style={styles.activeTagBadgeText}>{selectedTags.length} active</Text>
+                    </View>
+                  )}
+                </View>
+                {selectedTags.length > 0 && (
+                  <TouchableOpacity
+                    onPress={clearTagFilters}
+                    style={styles.clearFilterBtn}
+                    activeOpacity={0.7}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  >
+                    <Ionicons name="close-circle-outline" size={13} color="#8A857D" style={{ marginRight: 4 }} />
+                    <Text style={styles.clearFilterBtnText}>Clear</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.filterChipScroll}
+              >
+                {FILTER_TAGS.map((tag) => {
+                  const isSelected = selectedTags.includes(tag.id);
+                  const isEquipment = tag.type === 'equipment';
+                  const activeColor = isEquipment ? '#BF360C' : '#1B5E20';
+                  const inactiveColor = '#7A7267';
+
+                  return (
+                    <TouchableOpacity
+                      key={tag.id}
+                      style={[
+                        styles.filterChip,
+                        isSelected && (isEquipment ? styles.filterChipActiveEquipment : styles.filterChipActiveDietary),
+                      ]}
+                      onPress={() => toggleTagFilter(tag.id)}
+                      activeOpacity={0.75}
+                    >
+                      {tag.iconType === 'mci' ? (
+                        <MaterialCommunityIcons
+                          name={tag.icon}
+                          size={13}
+                          color={isSelected ? activeColor : inactiveColor}
+                          style={{ marginRight: 4 }}
+                        />
+                      ) : (
+                        <Ionicons
+                          name={tag.icon}
+                          size={13}
+                          color={isSelected ? activeColor : inactiveColor}
+                          style={{ marginRight: 4 }}
+                        />
+                      )}
+                      <Text
+                        style={[
+                          styles.filterChipText,
+                          isSelected && (isEquipment ? styles.filterChipTextActiveEquipment : styles.filterChipTextActiveDietary),
+                        ]}
+                      >
+                        {tag.label}
+                      </Text>
+                      {isSelected && (
+                        <Ionicons
+                          name="checkmark"
+                          size={12}
+                          color={activeColor}
+                          style={{ marginLeft: 3 }}
+                        />
+                      )}
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+
               {/* Section Subtitle */}
               <View style={styles.sectionTitleRow}>
                 <Text style={styles.sectionHeaderTitle}>Curated Recipes</Text>
@@ -384,7 +631,7 @@ export default function HomeScreen({ navigation }) {
                     </View>
                   ) : (
                     <View style={styles.loadMoreContent}>
-                      <Text style={styles.loadMoreIcon}>⚡</Text>
+                      <Ionicons name="flash-outline" size={16} color="#FFFFFF" style={{ marginRight: 6 }} />
                       <Text style={styles.loadMoreBtnText}>Daha Fazla Tarif Yükle</Text>
                     </View>
                   )}
@@ -399,7 +646,7 @@ export default function HomeScreen({ navigation }) {
           }
           ListEmptyComponent={
             <View style={styles.emptyContainer}>
-              <Text style={styles.emptyIcon}>🍽️</Text>
+              <Ionicons name="restaurant-outline" size={44} color="#8A857D" style={{ marginBottom: 8 }} />
               <Text style={styles.emptyTitle}>
                 {isApiLoading ? 'Tarifler Aranıyor...' : 'Tarif Bulunamadı'}
               </Text>
@@ -419,11 +666,172 @@ export default function HomeScreen({ navigation }) {
           }
         />
 
+        {/* ============================================================== */}
+        {/* UNIVERSAL RECIPE IMPORT MODAL (Schema.org / JSON-LD)          */}
+        {/* ============================================================== */}
+        <Modal
+          visible={importModalVisible}
+          animationType="slide"
+          transparent={true}
+          onRequestClose={handleCloseImportModal}
+        >
+          <KeyboardAvoidingView
+            behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+            style={styles.modalOverlay}
+            keyboardVerticalOffset={Platform.OS === 'ios' ? 40 : 0}
+          >
+            <View style={styles.modalContent}>
+              <View style={styles.modalHeaderRow}>
+                <View style={styles.modalTitleRow}>
+                  <Ionicons name="globe-outline" size={20} color="#2A9D8F" style={{ marginRight: 6 }} />
+                  <Text style={styles.modalHeaderTitle}>Import from Web URL</Text>
+                </View>
+                <TouchableOpacity
+                  onPress={handleCloseImportModal}
+                  style={styles.modalCloseBtn}
+                  hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                >
+                  <Ionicons name="close" size={20} color="#554E45" />
+                </TouchableOpacity>
+              </View>
+
+              <Text style={styles.modalSubtitle}>
+                Paste any recipe link from BBC Good Food, Allrecipes, Nefis Yemek Tarifleri, Serious Eats, or global food blogs.
+              </Text>
+
+              {/* URL Input Box */}
+              <View style={styles.modalInputBox}>
+                <Ionicons name="link-outline" size={16} color="#9E988F" style={{ marginRight: 6 }} />
+                <TextInput
+                  style={styles.modalTextInput}
+                  placeholder="https://example.com/recipe/..."
+                  placeholderTextColor="#9E988F"
+                  value={importUrl}
+                  onChangeText={(val) => {
+                    setImportUrl(val);
+                    if (localImportError) setLocalImportError('');
+                  }}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  keyboardType="url"
+                  returnKeyType="go"
+                  onSubmitEditing={() => handleImportSubmit()}
+                />
+                {importUrl.length > 0 && (
+                  <TouchableOpacity onPress={() => setImportUrl('')}>
+                    <Ionicons name="close-circle" size={16} color="#9E988F" />
+                  </TouchableOpacity>
+                )}
+              </View>
+
+              {/* Sample Presets */}
+              <Text style={styles.presetsLabel}>Or try a sample recipe link:</Text>
+              <View style={styles.presetsRow}>
+                <TouchableOpacity
+                  style={styles.presetChip}
+                  onPress={() => {
+                    const sample = 'https://www.nefisyemektarifleri.com/mercimek-corbasi/';
+                    setImportUrl(sample);
+                    handleImportSubmit(sample);
+                  }}
+                >
+                  <Text style={styles.presetChipText}>Turkish Lentil Soup</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.presetChip}
+                  onPress={() => {
+                    const sample = 'https://www.bbcgoodfood.com/recipes/classic-shepherds-pie';
+                    setImportUrl(sample);
+                    handleImportSubmit(sample);
+                  }}
+                >
+                  <Text style={styles.presetChipText}>Shepherd's Pie</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.presetChip}
+                  onPress={() => {
+                    const sample = 'https://www.seriouseats.com/cacio-e-pepe-pasta-recipe';
+                    setImportUrl(sample);
+                    handleImportSubmit(sample);
+                  }}
+                >
+                  <Text style={styles.presetChipText}>Cacio e Pepe</Text>
+                </TouchableOpacity>
+              </View>
+
+              {/* Error Notice */}
+              {localImportError ? (
+                <View style={styles.errorBanner}>
+                  <Ionicons name="alert-circle-outline" size={16} color="#C0392B" style={{ marginRight: 6 }} />
+                  <Text style={styles.errorBannerText}>{localImportError}</Text>
+                </View>
+              ) : null}
+
+              {/* Success Preview Card */}
+              {importedRecipePreview && (
+                <View style={styles.previewCard}>
+                  <Image source={{ uri: importedRecipePreview.image }} style={styles.previewImage} />
+                  <View style={styles.previewInfo}>
+                    <Text style={styles.previewTitle} numberOfLines={1}>
+                      {importedRecipePreview.title}
+                    </Text>
+                    <Text style={styles.previewMeta}>
+                      {importedRecipePreview.cuisine} • {importedRecipePreview.totalTime} • {importedRecipePreview.ingredients?.length} ingredients
+                    </Text>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 4 }}>
+                      <Ionicons name="checkmark-circle" size={14} color="#2A9D8F" style={{ marginRight: 4 }} />
+                      <Text style={styles.previewSuccessTag}>Successfully Imported & Normalized!</Text>
+                    </View>
+                  </View>
+                </View>
+              )}
+
+              {/* Action Buttons */}
+              <View style={styles.modalActionRow}>
+                {importedRecipePreview ? (
+                  <TouchableOpacity
+                    style={styles.viewRecipeBtn}
+                    onPress={() => {
+                      const recipeToView = importedRecipePreview;
+                      handleCloseImportModal();
+                      navigation.navigate('RecipeDetail', { recipe: recipeToView });
+                    }}
+                    activeOpacity={0.85}
+                  >
+                    <Ionicons name="eye-outline" size={16} color="#FFFFFF" style={{ marginRight: 6 }} />
+                    <Text style={styles.viewRecipeBtnText}>Open Recipe Details</Text>
+                  </TouchableOpacity>
+                ) : (
+                  <TouchableOpacity
+                    style={[styles.importSubmitBtn, isImporting && styles.btnDisabled]}
+                    onPress={() => handleImportSubmit()}
+                    disabled={isImporting}
+                    activeOpacity={0.85}
+                  >
+                    {isImporting ? (
+                      <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                        <ActivityIndicator size="small" color="#FFFFFF" style={{ marginRight: 8 }} />
+                        <Text style={styles.importSubmitText}>Extracting & Normalizing...</Text>
+                      </View>
+                    ) : (
+                      <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                        <Ionicons name="download-outline" size={16} color="#FFFFFF" style={{ marginRight: 6 }} />
+                        <Text style={styles.importSubmitText}>Import & Translate Recipe</Text>
+                      </View>
+                    )}
+                  </TouchableOpacity>
+                )}
+              </View>
+            </View>
+          </KeyboardAvoidingView>
+        </Modal>
+
         <BottomTabBar
           activeTab="Home"
           onTabPress={(tabKey) => {
             if (tabKey === 'Favorites') navigation.navigate('Favorites');
             else if (tabKey === 'Scan') navigation.navigate('Scan');
+            else if (tabKey === 'Chat') navigation.navigate('Chat');
             else if (tabKey === 'Profile') navigation.navigate('Profile');
           }}
         />
@@ -464,8 +872,7 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: '#8A857D',
     fontWeight: '600',
-    textTransform: 'uppercase',
-    letterSpacing: 0.8,
+    letterSpacing: 0.5,
   },
   brandTitle: {
     fontSize: 26,
@@ -592,6 +999,89 @@ const styles = StyleSheet.create({
     color: '#554E45',
     marginLeft: 8,
   },
+  importBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#EEF6F8',
+    borderRadius: 16,
+    padding: 12,
+    marginBottom: 12,
+    borderWidth: 1,
+    borderColor: '#C7E4EB',
+  },
+  importIconBox: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 12,
+  },
+  importIcon: {
+    fontSize: 22,
+  },
+  importTextBox: {
+    flex: 1,
+  },
+  importTitle: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#1B4958',
+    marginBottom: 2,
+  },
+  importSubtitle: {
+    fontSize: 11,
+    color: '#417282',
+    lineHeight: 15,
+  },
+  importArrow: {
+    fontSize: 22,
+    fontWeight: '300',
+    color: '#2A9D8F',
+    marginLeft: 8,
+  },
+  chatBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFF7EE',
+    borderRadius: 16,
+    padding: 12,
+    marginBottom: 12,
+    borderWidth: 1,
+    borderColor: '#F9DCC4',
+  },
+  chatIconBox: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 12,
+  },
+  chatIcon: {
+    fontSize: 22,
+  },
+  chatTextBox: {
+    flex: 1,
+  },
+  chatTitle: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#9C4221',
+  },
+  chatSubtitle: {
+    fontSize: 11,
+    color: '#8A533E',
+    lineHeight: 15,
+  },
+  chatArrow: {
+    fontSize: 22,
+    fontWeight: '300',
+    color: '#E76F51',
+    marginLeft: 8,
+  },
   categoryScroll: {
     paddingBottom: 12,
   },
@@ -670,7 +1160,6 @@ const styles = StyleSheet.create({
     color: '#FFF',
     fontSize: 11,
     fontWeight: '700',
-    textTransform: 'uppercase',
   },
   cardHeartBtn: {
     position: 'absolute',
@@ -725,31 +1214,143 @@ const styles = StyleSheet.create({
     color: '#8A857D',
     fontWeight: '600',
   },
-  cardDietaryRow: {
+  // Filter Bar Styles
+  filterBarHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    marginTop: 14,
+    marginBottom: 8,
+  },
+  filterBarTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  filterBarTitle: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#8A857D',
+    letterSpacing: 0.3,
+  },
+  activeTagBadge: {
+    backgroundColor: '#E07A5F',
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 10,
+  },
+  activeTagBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 10,
+    fontWeight: '800',
+  },
+  clearFilterBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    backgroundColor: '#FDEAE4',
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#F5C6BA',
+  },
+  clearFilterBtnText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#E07A5F',
+  },
+  filterChipScroll: {
+    paddingHorizontal: 16,
+    gap: 8,
+    paddingBottom: 6,
+  },
+  filterChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 20,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E8E2D8',
+    gap: 5,
+  },
+  filterChipActiveDietary: {
+    backgroundColor: '#E8F5E9',
+    borderColor: '#2A9D8F',
+    borderWidth: 1.5,
+  },
+  filterChipActiveEquipment: {
+    backgroundColor: '#FFF3E0',
+    borderColor: '#E76F51',
+    borderWidth: 1.5,
+  },
+  filterChipIcon: {
+    fontSize: 13,
+  },
+  filterChipText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#5C5549',
+  },
+  filterChipTextActiveDietary: {
+    color: '#1B5E20',
+    fontWeight: '800',
+  },
+  filterChipTextActiveEquipment: {
+    color: '#BF360C',
+    fontWeight: '800',
+  },
+  filterChipCheck: {
+    fontSize: 11,
+    fontWeight: '900',
+    color: '#2A9D8F',
+    marginLeft: 2,
+  },
+  filterChipCheckEquipment: {
+    color: '#E76F51',
+  },
+
+  // Card Tag Badges
+  cardTagsContainer: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 6,
-    marginTop: 8,
+    marginTop: 10,
   },
-  cardDietaryBadge: {
-    backgroundColor: '#F7F4EF',
+  cardTagBadgeDietary: {
+    backgroundColor: '#F3FBF8',
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: 8,
     borderWidth: 1,
-    borderColor: '#E8E2D8',
+    borderColor: '#C7EBE0',
   },
-  cardDietaryBadgeActive: {
-    backgroundColor: '#E8F5E9',
-    borderColor: '#A5D6A7',
+  cardTagBadgeDietaryActive: {
+    backgroundColor: '#D1F2E7',
+    borderColor: '#2A9D8F',
   },
-  cardDietaryBadgeText: {
+  cardTagBadgeEquipment: {
+    backgroundColor: '#FFF9EF',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#FFE4B5',
+  },
+  cardTagBadgeEquipmentActive: {
+    backgroundColor: '#FFE9C2',
+    borderColor: '#E76F51',
+  },
+  cardTagBadgeText: {
     fontSize: 10,
     fontWeight: '700',
-    color: '#7A7268',
+    color: '#5A5247',
   },
-  cardDietaryBadgeTextActive: {
-    color: '#2E7D32',
+  cardTagBadgeTextActiveDietary: {
+    color: '#1B5E20',
+  },
+  cardTagBadgeTextActiveEquipment: {
+    color: '#BF360C',
   },
   emptyContainer: {
     alignItems: 'center',
@@ -805,6 +1406,200 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: '800',
     letterSpacing: 0.3,
+  },
+  badgeImported: {
+    position: 'absolute',
+    bottom: 12,
+    right: 12,
+    backgroundColor: '#1E6B7B',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
+  },
+  badgeImportedText: {
+    color: '#FFFFFF',
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 0.3,
+  },
+
+  /* Universal Importer Modal Styles */
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.55)',
+    justifyContent: 'flex-end',
+  },
+  modalContent: {
+    backgroundColor: '#FAF7F2',
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    padding: 20,
+    paddingBottom: 32,
+    maxHeight: '88%',
+  },
+  modalHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 8,
+  },
+  modalTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  modalHeaderIcon: {
+    fontSize: 22,
+  },
+  modalHeaderTitle: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: '#2B2B2B',
+  },
+  modalCloseBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: '#EDE7DC',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalCloseText: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#554E45',
+  },
+  modalSubtitle: {
+    fontSize: 12,
+    color: '#70695E',
+    lineHeight: 17,
+    marginBottom: 14,
+  },
+  modalInputBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderWidth: 1.5,
+    borderColor: '#D8D1C5',
+    marginBottom: 12,
+  },
+  modalInputIcon: {
+    fontSize: 16,
+    marginRight: 8,
+  },
+  modalTextInput: {
+    flex: 1,
+    fontSize: 13,
+    color: '#2B2B2B',
+  },
+  modalClearInput: {
+    fontSize: 14,
+    color: '#8A857D',
+    padding: 4,
+    fontWeight: '700',
+  },
+  presetsLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#8A857D',
+    marginBottom: 6,
+  },
+  presetsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginBottom: 14,
+  },
+  presetChip: {
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#E2DBD0',
+  },
+  presetChipText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#443E37',
+  },
+  errorBanner: {
+    backgroundColor: '#FDECE8',
+    padding: 10,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#F5C6BA',
+    marginBottom: 12,
+  },
+  errorBannerText: {
+    fontSize: 12,
+    color: '#C0392B',
+    fontWeight: '600',
+  },
+  previewCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    padding: 10,
+    marginBottom: 14,
+    borderWidth: 1,
+    borderColor: '#B8E5D8',
+  },
+  previewImage: {
+    width: 60,
+    height: 60,
+    borderRadius: 10,
+    marginRight: 12,
+  },
+  previewInfo: {
+    flex: 1,
+  },
+  previewTitle: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#2B2B2B',
+    marginBottom: 2,
+  },
+  previewMeta: {
+    fontSize: 11,
+    color: '#70695E',
+    marginBottom: 4,
+  },
+  previewSuccessTag: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#2A9D8F',
+  },
+  modalActionRow: {
+    marginTop: 4,
+  },
+  importSubmitBtn: {
+    backgroundColor: '#2A9D8F',
+    borderRadius: 14,
+    paddingVertical: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  importSubmitText: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  viewRecipeBtn: {
+    backgroundColor: '#E07A5F',
+    borderRadius: 14,
+    paddingVertical: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  viewRecipeBtnText: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '800',
   },
   /* List Footer & Load More Styles */
   listFooterContainer: {

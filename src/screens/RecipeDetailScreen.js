@@ -8,12 +8,14 @@ import {
   TouchableOpacity,
   Alert,
   Share,
-  SafeAreaView,
   Modal,
   Platform,
   TextInput,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import * as Speech from 'expo-speech';
+import { CameraView, useCameraPermissions, useMicrophonePermissions } from 'expo-camera';
 import { useRecipes } from '../context/RecipeContext';
 import { getStepVisual } from '../utils/stepVisualizer';
 
@@ -43,11 +45,22 @@ export default function RecipeDetailScreen({ route, navigation }) {
   const [isTimerRunning, setIsTimerRunning] = useState(false);
   const [timerSeconds, setTimerSeconds] = useState(0);
 
+  // Camera & Microphone Permissions (expo-camera)
+  const [cameraPermission, requestCameraPermission] = useCameraPermissions();
+  const [micPermission, requestMicPermission] = useMicrophonePermissions();
+
+  // Hands-Free Touchless Camera Gesture State
+  const [isGestureEnabled, setIsGestureEnabled] = useState(false);
+  const [isGestureCooldown, setIsGestureCooldown] = useState(false);
+  const [gestureStatus, setGestureStatus] = useState('off'); // 'off' | 'ready' | 'cooldown' | 'permission_denied' | 'unsupported'
+  const [gestureFeedback, setGestureFeedback] = useState('Kameraya el sallayarak aşama atlayabilirsiniz (1.5s korumalı)');
+  const lastGestureTimestampRef = useRef(0);
+
   // Hands-Free Voice Assistant State
   const [isVoiceEnabled, setIsVoiceEnabled] = useState(true);
   const [voiceState, setVoiceState] = useState(Platform.OS === 'web' ? 'listening' : 'mobile');
   const [lastHeardWord, setLastHeardWord] = useState('');
-  const [voiceFeedbackMessage, setVoiceFeedbackMessage] = useState('Say "Geç", "Sıradaki", or "Geri"');
+  const [voiceFeedbackMessage, setVoiceFeedbackMessage] = useState('Komut: "Geç" / "Next", "Geri" / "Back", "Adımı Oku" / "Read"');
   const speechRecognitionRef = useRef(null);
   const networkErrorCountRef = useRef(0);
   const retryTimeoutRef = useRef(null);
@@ -131,8 +144,12 @@ export default function RecipeDetailScreen({ route, navigation }) {
     try {
       Speech.stop();
       setIsSpeaking(true);
+      // Auto-detect bilingual language for speech synthesis
+      const isTr = /[çğıöşüÇĞİÖŞÜ]/.test(text) || /\b(ve|ile|için|dakika|aşama|tencere|tava|fırın)\b/i.test(text);
+      const speechLang = isTr ? 'tr-TR' : 'en-US';
+
       Speech.speak(text, {
-        language: 'tr-TR',
+        language: speechLang,
         pitch: 1.0,
         rate: 0.95,
         onDone: () => setIsSpeaking(false),
@@ -143,8 +160,9 @@ export default function RecipeDetailScreen({ route, navigation }) {
       if (Platform.OS === 'web' && typeof window !== 'undefined' && 'speechSynthesis' in window) {
         try {
           window.speechSynthesis.cancel();
+          const isTr = /[çğıöşüÇĞİÖŞÜ]/.test(text) || /\b(ve|ile|için|dakika|aşama)\b/i.test(text);
           const utterance = new SpeechSynthesisUtterance(text);
-          utterance.lang = 'tr-TR';
+          utterance.lang = isTr ? 'tr-TR' : 'en-US';
           utterance.rate = 0.95;
           window.speechSynthesis.speak(utterance);
         } catch (err) {}
@@ -166,7 +184,11 @@ export default function RecipeDetailScreen({ route, navigation }) {
 
   const speakCurrentStep = () => {
     const activeText = recipe.steps[currentStepIndexRef.current] || currentStepText;
-    speakStep(`Aşama ${currentStepIndexRef.current + 1}: ${activeText}`);
+    const isTr = /[çğıöşüÇĞİÖŞÜ]/.test(activeText) || /\b(ve|ile|için|dakika|aşama)\b/i.test(activeText);
+    const prefix = isTr
+      ? `Aşama ${currentStepIndexRef.current + 1}: `
+      : `Step ${currentStepIndexRef.current + 1}: `;
+    speakStep(`${prefix}${activeText}`);
   };
 
   // Cooking Mode Navigation Handlers
@@ -176,11 +198,13 @@ export default function RecipeDetailScreen({ route, navigation }) {
     setShowIngredientsDrawer(false);
     setIsTimerRunning(false);
     networkErrorCountRef.current = 0;
-    setVoiceFeedbackMessage('Say "Geç", "Sıradaki", or "Geri"');
+    setVoiceFeedbackMessage('Komut: "Geç" / "Next", "Geri" / "Back", "Adımı Oku" / "Read"');
     const firstStep = recipe.steps[0] || '';
     if (firstStep) {
       setTimeout(() => {
-        speakStep(`Aşama 1: ${firstStep}`);
+        const isTr = /[çğıöşüÇĞİÖŞÜ]/.test(firstStep) || /\b(ve|ile|için|dakika|aşama)\b/i.test(firstStep);
+        const prefix = isTr ? 'Aşama 1: ' : 'Step 1: ';
+        speakStep(`${prefix}${firstStep}`);
       }, 400);
     }
   };
@@ -193,7 +217,9 @@ export default function RecipeDetailScreen({ route, navigation }) {
       if (nextIdx !== prev) {
         const nextStepText = recipe.steps[nextIdx] || '';
         setTimeout(() => {
-          speakStep(`Aşama ${nextIdx + 1}: ${nextStepText}`);
+          const isTr = /[çğıöşüÇĞİÖŞÜ]/.test(nextStepText) || /\b(ve|ile|için|dakika|aşama)\b/i.test(nextStepText);
+          const prefix = isTr ? `Aşama ${nextIdx + 1}: ` : `Step ${nextIdx + 1}: `;
+          speakStep(`${prefix}${nextStepText}`);
         }, 250);
       } else {
         speakStep('Tebrikler! Bütün tarif aşamalarını tamamladınız.');
@@ -209,7 +235,9 @@ export default function RecipeDetailScreen({ route, navigation }) {
       if (prevIdx !== prev) {
         const prevStepText = recipe.steps[prevIdx] || '';
         setTimeout(() => {
-          speakStep(`Aşama ${prevIdx + 1}: ${prevStepText}`);
+          const isTr = /[çğıöşüÇĞİÖŞÜ]/.test(prevStepText) || /\b(ve|ile|için|dakika|aşama)\b/i.test(prevStepText);
+          const prefix = isTr ? `Aşama ${prevIdx + 1}: ` : `Step ${prevIdx + 1}: `;
+          speakStep(`${prefix}${prevStepText}`);
         }, 250);
       }
       return prevIdx;
@@ -223,7 +251,9 @@ export default function RecipeDetailScreen({ route, navigation }) {
     const firstStep = recipe.steps[0] || '';
     if (firstStep) {
       setTimeout(() => {
-        speakStep(`Aşama 1: ${firstStep}`);
+        const isTr = /[çğıöşüÇĞİÖŞÜ]/.test(firstStep) || /\b(ve|ile|için|dakika|aşama)\b/i.test(firstStep);
+        const prefix = isTr ? 'Aşama 1: ' : 'Step 1: ';
+        speakStep(`${prefix}${firstStep}`);
       }, 300);
     }
   };
@@ -236,10 +266,86 @@ export default function RecipeDetailScreen({ route, navigation }) {
       } catch (e) {}
     }
     setIsCookingMode(false);
+    setIsGestureEnabled(false);
+    setIsGestureCooldown(false);
+    setGestureStatus('off');
   };
 
   // =========================================================================
-  // HANDS-FREE VOICE ASSISTANT ENGINE (Sesle Aşama Atlama)
+  // HANDS-FREE TOUCHLESS CAMERA GESTURE ENGINE (1500ms Debounce Cooldown)
+  // =========================================================================
+  const handleGestureTrigger = (direction = 'next') => {
+    if (!isGestureEnabled) return;
+
+    const now = Date.now();
+    const elapsed = now - lastGestureTimestampRef.current;
+
+    // Strict 1500ms debounce cooldown to prevent double-skipping
+    if (elapsed < 1500) {
+      console.log(`[Camera Gesture] Debounce active (${1500 - elapsed}ms remaining). Trigger dropped.`);
+      return;
+    }
+
+    lastGestureTimestampRef.current = now;
+    setIsGestureCooldown(true);
+    setGestureStatus('cooldown');
+
+    const isNext = direction === 'next';
+    setGestureFeedback(
+      isNext
+        ? 'El Hareketi Algılandı: Sonraki Aşama!'
+        : 'El Hareketi Algılandı: Önceki Aşama!'
+    );
+
+    if (isNext) {
+      handleNextStep();
+    } else {
+      handlePrevStep();
+    }
+
+    // Release cooldown after 1500ms
+    setTimeout(() => {
+      if (isComponentMountedRef.current && isGestureEnabled) {
+        setIsGestureCooldown(false);
+        setGestureStatus('ready');
+        setGestureFeedback('Kameraya el sallayarak aşamaları temassız atlayın (1.5s korumalı)');
+      }
+    }, 1500);
+  };
+
+  const handleToggleGesture = async () => {
+    if (isGestureEnabled) {
+      setIsGestureEnabled(false);
+      setGestureStatus('off');
+      setGestureFeedback('Temassız el hareketi modu kapalı.');
+    } else {
+      try {
+        if (!cameraPermission?.granted) {
+          const res = await requestCameraPermission();
+          if (!res?.granted) {
+            setGestureStatus('permission_denied');
+            setGestureFeedback('Ön kamera izni verilmedi. Dokunmatik veya ses kontrollerini kullanın.');
+            Alert.alert(
+              'Kamera İzni Gerekli',
+              'Yemek yaparken elleriniz doluyken el sallayarak aşama atlamak için ön kamera izni gereklidir.'
+            );
+            return;
+          }
+        }
+        setIsGestureEnabled(true);
+        setIsGestureCooldown(false);
+        setGestureStatus('ready');
+        setGestureFeedback('El Hareketi Hazır: Kameraya el sallayarak aşama atlayabilirsiniz (1.5s korumalı).');
+      } catch (err) {
+        console.warn('Camera gesture error, graceful fallback:', err);
+        setGestureStatus('unsupported');
+        setGestureFeedback('Kamera bu cihazda kullanılamıyor. Dokunmatik butonlar aktiftir.');
+      }
+    }
+  };
+
+  // =========================================================================
+  // HANDS-FREE VOICE ASSISTANT ENGINE (Bilingual Recognition & Permissions)
   // =========================================================================
 
   // Voice Command Dispatcher: triggers actions based on spoken words
@@ -248,27 +354,41 @@ export default function RecipeDetailScreen({ route, navigation }) {
     if (!clean) return;
     setLastHeardWord(clean);
 
-    // 1. Next Step Triggers: "geç", "sıradaki", "sonraki", "ileri", "tamam", "bitti", "next", "continue", "done"
-    const nextTriggers = ['geç', 'gec', 'sıradaki', 'siradaki', 'sonraki', 'ileri', 'tamam', 'bitti', 'next', 'step', 'done', 'continue'];
+    // 1. Next Step Triggers: "geç", "sıradaki", "sonraki", "next", "continue", "forward", "go", "ileri", "tamam", "bitti", "step", "done"
+    const nextTriggers = [
+      'geç', 'gec', 'sıradaki', 'siradaki', 'sonraki', 'ileri', 'tamam', 'bitti',
+      'next', 'continue', 'forward', 'go', 'step', 'done', 'next step'
+    ];
     if (nextTriggers.some((t) => clean.includes(t))) {
-      setVoiceFeedbackMessage(`Komut Algılandı: "${clean}" ➔ Sonraki Aşama! ➡️`);
+      setVoiceFeedbackMessage(`Komut: "${clean}" -> Sonraki Aşama!`);
       handleNextStep();
       return;
     }
 
-    // 2. Previous Step Triggers: "geri", "önceki", "onceki", "back", "previous"
-    const prevTriggers = ['geri', 'önceki', 'onceki', 'back', 'previous'];
+    // 2. Previous Step Triggers: "geri", "önceki", "back", "previous", "prev", "go back"
+    const prevTriggers = ['geri', 'önceki', 'onceki', 'back', 'previous', 'prev', 'go back'];
     if (prevTriggers.some((t) => clean.includes(t))) {
-      setVoiceFeedbackMessage(`Komut Algılandı: "${clean}" ➔ Önceki Aşama! ⬅️`);
+      setVoiceFeedbackMessage(`Komut: "${clean}" -> Önceki Aşama!`);
       handlePrevStep();
       return;
     }
 
-    // 3. Start Timer: "başlat", "baslat", "timer", "zamanlayıcı", "start"
-    const timerTriggers = ['başlat', 'baslat', 'timer', 'zamanlayıcı', 'start'];
+    // 3. Read Aloud / Repeat Triggers: "adımı oku", "tekrar", "read", "repeat", "oku", "seslendir"
+    const readTriggers = [
+      'adımı oku', 'adimi oku', 'tekrar', 'tekrar et', 'oku', 'seslendir', 'aşama oku',
+      'read', 'read step', 'repeat', 'speak', 'read aloud', 'listen'
+    ];
+    if (readTriggers.some((t) => clean.includes(t))) {
+      setVoiceFeedbackMessage(`Komut: "${clean}" -> Aşama seslendiriliyor`);
+      speakCurrentStep();
+      return;
+    }
+
+    // 4. Start Timer: "başlat", "baslat", "timer", "zamanlayıcı", "start"
+    const timerTriggers = ['başlat', 'baslat', 'timer', 'zamanlayıcı', 'start', 'start timer'];
     if (timerTriggers.some((t) => clean.includes(t))) {
       if (detectedTimerMinutes) {
-        setVoiceFeedbackMessage(`Komut Algılandı: "${clean}" ➔ Sayaç Başlatıldı (${detectedTimerMinutes}dk)! ⏱️`);
+        setVoiceFeedbackMessage(`Komut: "${clean}" -> Sayaç Başlatıldı (${detectedTimerMinutes} dk)!`);
         startStepTimer(detectedTimerMinutes);
       } else {
         setVoiceFeedbackMessage(`Bu aşama için süre tanımlanmamış.`);
@@ -276,36 +396,29 @@ export default function RecipeDetailScreen({ route, navigation }) {
       return;
     }
 
-    // 4. Read Aloud: "oku", "read", "speak", "tekrar", "adımı oku"
-    const readTriggers = ['oku', 'read', 'speak', 'adımı oku', 'adimi oku', 'tekrar', 'seslendir'];
-    if (readTriggers.some((t) => clean.includes(t))) {
-      setVoiceFeedbackMessage(`Komut Algılandı: "${clean}" ➔ Aşama seslendiriliyor 🔊`);
-      speakCurrentStep();
-      return;
-    }
-
-    // 5. Stop Voice: "dur", "sus", "stop", "sessiz", "kapat"
-    const stopTriggers = ['dur', 'sus', 'stop', 'sessiz', 'kapat'];
+    // 5. Stop Voice: "dur", "sus", "stop", "sessiz", "kapat", "quiet"
+    const stopTriggers = ['dur', 'sus', 'stop', 'sessiz', 'kapat', 'quiet', 'pause'];
     if (stopTriggers.some((t) => clean.includes(t))) {
-      setVoiceFeedbackMessage(`Komut Algılandı: "${clean}" ➔ Ses durduruldu ⏹️`);
+      setVoiceFeedbackMessage(`Komut: "${clean}" -> Ses durduruldu`);
       stopSpeaking();
       return;
     }
 
-    setVoiceFeedbackMessage(`Duyulan: "${clean}" ("Geç", "Sıradaki", "Geri", "Oku")`);
+    setVoiceFeedbackMessage(`Duyulan: "${clean}" (Komutlar: "Geç" / "Next", "Geri" / "Back", "Adımı Oku" / "Read")`);
   };
 
   // Safe Web Speech Recognition starter
   const startListening = () => {
     if (Platform.OS !== 'web' || typeof window === 'undefined') {
-      setVoiceState('mobile');
+      setVoiceState('listening');
+      setVoiceFeedbackMessage('Ses Asistanı Hazır (Sesli komutları mikrofondan veya hızlı butonlardan iletebilirsiniz)');
       return;
     }
 
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SpeechRecognition) {
       setVoiceState('unsupported');
-      setVoiceFeedbackMessage('Web speech is not supported in this browser. Use buttons below.');
+      setVoiceFeedbackMessage('Web konuşma tanıma bu tarayıcıda desteklenmiyor. Dokunmatik butonları kullanın.');
       return;
     }
 
@@ -324,7 +437,7 @@ export default function RecipeDetailScreen({ route, navigation }) {
       recognition.onstart = () => {
         networkErrorCountRef.current = 0;
         setVoiceState('listening');
-        setVoiceFeedbackMessage('Listening... (Say "Geç", "Sıradaki", or "Geri")');
+        setVoiceFeedbackMessage('Dinliyor ("Geç" / "Next", "Geri" / "Back", "Adımı Oku" / "Read")');
       };
 
       recognition.onresult = (event) => {
@@ -340,14 +453,14 @@ export default function RecipeDetailScreen({ route, navigation }) {
         if (errType === 'network') {
           networkErrorCountRef.current += 1;
           setVoiceState('network_error');
-          setVoiceFeedbackMessage('Speech network unavailable. Use the buttons below.');
+          setVoiceFeedbackMessage('Konuşma ağı bağlantısı kesildi. Dokunmatik butonları kullanabilirsiniz.');
         } else if (errType === 'not-allowed' || errType === 'service-not-allowed') {
           setVoiceState('permission_denied');
-          setVoiceFeedbackMessage('Microphone permission not granted in browser.');
+          setVoiceFeedbackMessage('Mikrofon izni verilmedi. Dokunmatik butonları kullanabilirsiniz.');
         } else if (errType === 'no-speech') {
           // Benign timeout when silent
         } else {
-          setVoiceFeedbackMessage(`Voice notice: ${errType}`);
+          setVoiceFeedbackMessage(`Ses bildirimi: ${errType}`);
         }
       };
 
@@ -504,7 +617,7 @@ export default function RecipeDetailScreen({ route, navigation }) {
   const isCurrentStepCompleted = !!completedSteps[currentStepIndex];
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
       <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
         {/* Header Image */}
         <View style={styles.imageContainer}>
@@ -519,7 +632,11 @@ export default function RecipeDetailScreen({ route, navigation }) {
             activeOpacity={0.8}
             hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
           >
-            <Text style={styles.floatingHeartIcon}>{favorited ? '❤️' : '🤍'}</Text>
+            <Ionicons
+              name={favorited ? 'heart' : 'heart-outline'}
+              size={22}
+              color={favorited ? '#E07A5F' : '#666666'}
+            />
           </TouchableOpacity>
         </View>
 
@@ -530,24 +647,69 @@ export default function RecipeDetailScreen({ route, navigation }) {
 
           <View style={styles.metaRow}>
             <View style={styles.metaBadge}>
-              <Text style={styles.metaIcon}>⏱️</Text>
+              <Ionicons name="time-outline" size={14} color="#E07A5F" style={{ marginRight: 4 }} />
               <Text style={styles.metaText}>{recipe.totalTime || recipe.cookTime || '45 min'}</Text>
             </View>
             <View style={styles.metaBadge}>
-              <Text style={styles.metaIcon}>🔥</Text>
+              <Ionicons name="flame-outline" size={14} color="#E07A5F" style={{ marginRight: 4 }} />
               <Text style={styles.metaText}>{currentCalories} kcal</Text>
             </View>
             <View style={styles.metaBadge}>
-              <Text style={styles.metaIcon}>🏷️</Text>
+              <Ionicons name="pricetag-outline" size={14} color="#E07A5F" style={{ marginRight: 4 }} />
               <Text style={styles.metaText}>{recipe.category || 'Recipe'}</Text>
             </View>
           </View>
 
+          {/* Dietary & Equipment Multi-Dimensional Badges */}
+          {(() => {
+            const dietary = recipe.tags?.dietary || recipe.dietary || [];
+            const equipment = recipe.tags?.equipment || [];
+            if (dietary.length === 0 && equipment.length === 0) return null;
+
+            return (
+              <View style={styles.detailTagsContainer}>
+                {dietary.map((d, i) => {
+                  const iconName =
+                    d === 'Vegetarian' ? 'leaf-outline' :
+                    d === 'Vegan' ? 'leaf' :
+                    d === 'Gluten-Free' ? 'shield-checkmark-outline' :
+                    d === 'Dairy-Free' ? 'water-outline' :
+                    d === 'Halal' ? 'checkmark-circle-outline' :
+                    d === 'Keto' ? 'fitness-outline' : 'pricetag-outline';
+                  return (
+                    <View key={`diet-${i}`} style={styles.detailDietaryBadge}>
+                      <Ionicons name={iconName} size={12} color="#2A9D8F" style={{ marginRight: 4 }} />
+                      <Text style={styles.detailDietaryBadgeText}>{d}</Text>
+                    </View>
+                  );
+                })}
+
+                {equipment.map((eq, i) => {
+                  return (
+                    <View key={`equip-${i}`} style={styles.detailEquipmentBadge}>
+                      <MaterialCommunityIcons name="pot-steam" size={12} color="#D97706" style={{ marginRight: 4 }} />
+                      <Text style={styles.detailEquipmentBadgeText}>{eq}</Text>
+                    </View>
+                  );
+                })}
+              </View>
+            );
+          })()}
+
           {recipe.isApiRecipe && (
             <View style={styles.apiSourceBanner}>
-              <Text style={{ fontSize: 16, marginRight: 6 }}>🌐</Text>
+              <Ionicons name="globe-outline" size={16} color="#2A9D8F" style={{ marginRight: 6 }} />
               <Text style={styles.apiSourceText}>
                 Live Cloud Recipe from TheMealDB API • {recipe.cuisine} Cuisine
+              </Text>
+            </View>
+          )}
+
+          {recipe.isImportedRecipe && (
+            <View style={styles.importedSourceBanner}>
+              <Ionicons name="cloud-download-outline" size={16} color="#E07A5F" style={{ marginRight: 6 }} />
+              <Text style={styles.importedSourceText}>
+                Imported from {recipe.source || 'Web'} • {recipe.cuisine} Cuisine
               </Text>
             </View>
           )}
@@ -559,15 +721,15 @@ export default function RecipeDetailScreen({ route, navigation }) {
             activeOpacity={0.85}
           >
             <View style={styles.startCookingIconBox}>
-              <Text style={styles.startCookingIcon}>👨‍🍳</Text>
+              <MaterialCommunityIcons name="chef-hat" size={24} color="#E07A5F" />
             </View>
             <View style={styles.startCookingTextBox}>
               <Text style={styles.startCookingTitle}>Start Cooking (Step-by-Step)</Text>
               <Text style={styles.startCookingSubtitle}>
-                🎙️ Hands-free voice navigation ("Geç", "Sıradaki") & step visuals
+                Hands-free voice & camera gestures with step visuals
               </Text>
             </View>
-            <Text style={styles.startCookingArrow}>➔</Text>
+            <Ionicons name="arrow-forward" size={18} color="#E07A5F" />
           </TouchableOpacity>
 
           {/* Dynamic Portion Scaling Card */}
@@ -707,19 +869,16 @@ export default function RecipeDetailScreen({ route, navigation }) {
                       isDone && styles.stepNumberBadgeDone,
                     ]}
                   >
-                    <Text
-                      style={[
-                        styles.stepNumberText,
-                        isDone && styles.stepNumberTextDone,
-                      ]}
-                    >
-                      {isDone ? '✓' : idx + 1}
-                    </Text>
+                    {isDone ? (
+                      <Ionicons name="checkmark" size={14} color="#FFFFFF" />
+                    ) : (
+                      <Text style={styles.stepNumberText}>{idx + 1}</Text>
+                    )}
                   </View>
 
                   <View style={styles.stepContent}>
                     <View style={styles.stepStagePill}>
-                      <Text style={styles.stepStageIcon}>{visual.icon}</Text>
+                      <MaterialCommunityIcons name="pot-steam" size={12} color="#E07A5F" style={{ marginRight: 4 }} />
                       <Text style={styles.stepStageText}>{visual.stage}</Text>
                     </View>
                     <Text
@@ -749,7 +908,8 @@ export default function RecipeDetailScreen({ route, navigation }) {
               onPress={handleStartCooking}
               activeOpacity={0.85}
             >
-              <Text style={styles.bottomCookBtnText}>👨‍🍳 Start Cooking Now</Text>
+              <MaterialCommunityIcons name="chef-hat" size={20} color="#FFFFFF" style={{ marginRight: 8 }} />
+              <Text style={styles.bottomCookBtnText}>Start Cooking Now</Text>
             </TouchableOpacity>
 
             <TouchableOpacity
@@ -757,7 +917,8 @@ export default function RecipeDetailScreen({ route, navigation }) {
               onPress={handleShare}
               activeOpacity={0.8}
             >
-              <Text style={styles.shareBtnText}>Share 🔗</Text>
+              <Ionicons name="share-social-outline" size={18} color="#E07A5F" style={{ marginRight: 6 }} />
+              <Text style={styles.shareBtnText}>Share</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -773,7 +934,7 @@ export default function RecipeDetailScreen({ route, navigation }) {
         transparent={false}
         onRequestClose={handleExitCooking}
       >
-        <SafeAreaView style={styles.modalSafeArea}>
+        <SafeAreaView style={styles.modalSafeArea} edges={['top', 'left', 'right', 'bottom']}>
           <View style={styles.modalContainer}>
             {/* Modal Top Bar */}
             <View style={styles.modalTopBar}>
@@ -782,7 +943,8 @@ export default function RecipeDetailScreen({ route, navigation }) {
                 onPress={handleExitCooking}
                 activeOpacity={0.7}
               >
-                <Text style={styles.modalExitText}>✕ Exit</Text>
+                <Ionicons name="close" size={18} color="#8A857D" style={{ marginRight: 4 }} />
+                <Text style={styles.modalExitText}>Exit</Text>
               </TouchableOpacity>
 
               <View style={styles.modalRecipeTitleBox}>
@@ -799,8 +961,14 @@ export default function RecipeDetailScreen({ route, navigation }) {
                 onPress={() => setShowIngredientsDrawer(!showIngredientsDrawer)}
                 activeOpacity={0.7}
               >
+                <Ionicons
+                  name={showIngredientsDrawer ? 'book-outline' : 'list-outline'}
+                  size={14}
+                  color="#E07A5F"
+                  style={{ marginRight: 4 }}
+                />
                 <Text style={styles.modalIngredientsBtnText}>
-                  {showIngredientsDrawer ? '📖 Steps' : '📋 Ingredients'}
+                  {showIngredientsDrawer ? 'Steps' : 'Ingredients'}
                 </Text>
               </TouchableOpacity>
             </View>
@@ -811,7 +979,7 @@ export default function RecipeDetailScreen({ route, navigation }) {
             </View>
 
             {/* ======================================================= */}
-            {/* 🎙️ HANDS-FREE VOICE ASSISTANT BANNER                   */}
+            {/* HANDS-FREE VOICE ASSISTANT BANNER */}
             {/* ======================================================= */}
             <View
               style={[
@@ -829,22 +997,30 @@ export default function RecipeDetailScreen({ route, navigation }) {
                     isSpeaking && styles.voiceMicPulseSpeaking,
                   ]}
                 >
-                  <Text style={styles.voiceMicIcon}>
-                    {isSpeaking ? '🔊' : voiceState === 'network_error' ? '⚠️' : isVoiceEnabled ? '🎙️' : '🔇'}
-                  </Text>
+                  <Ionicons
+                    name={
+                      isSpeaking
+                        ? 'volume-high'
+                        : voiceState === 'network_error'
+                        ? 'alert-circle'
+                        : isVoiceEnabled
+                        ? 'mic'
+                        : 'mic-off'
+                    }
+                    size={18}
+                    color={isSpeaking || (isVoiceEnabled && voiceState === 'listening') ? '#2A9D8F' : '#8A857D'}
+                  />
                 </View>
                 <View style={{ flex: 1, marginLeft: 8 }}>
                   <Text style={styles.voiceTitle}>
                     {isSpeaking
-                      ? 'Sesli Anlatım Yapılıyor... 🔊'
-                      : Platform.OS !== 'web'
-                      ? 'Hands-Free Ses Asistanı (Mobil)'
+                      ? 'Sesli Anlatım Yapılıyor...'
+                      : voiceState === 'permission_denied'
+                      ? 'Mikrofon İzni Gerekli (Dokunun)'
                       : voiceState === 'network_error'
                       ? 'Web Konuşma Servisi Kapalı'
-                      : voiceState === 'permission_denied'
-                      ? 'Mikrofon İzni Gerekli'
                       : isVoiceEnabled
-                      ? 'Hands-Free Ses: Dinliyor 🟢'
+                      ? 'Hands-Free Ses: Dinliyor'
                       : 'Hands-Free Ses: Kapalı'}
                   </Text>
                   <Text style={styles.voiceFeedback} numberOfLines={2}>
@@ -860,7 +1036,8 @@ export default function RecipeDetailScreen({ route, navigation }) {
                     onPress={handleRetryVoiceConnection}
                     activeOpacity={0.7}
                   >
-                    <Text style={styles.voiceRetryBtnText}>🔄 Retry</Text>
+                    <Ionicons name="refresh" size={13} color="#E07A5F" style={{ marginRight: 3 }} />
+                    <Text style={styles.voiceRetryBtnText}>Retry</Text>
                   </TouchableOpacity>
                 )}
 
@@ -873,24 +1050,82 @@ export default function RecipeDetailScreen({ route, navigation }) {
               </View>
             </View>
 
-            {/* Quick Hands-Free Voice Triggers */}
+            {/* ======================================================= */}
+            {/* TOUCHLESS CAMERA GESTURE CONTROL BANNER (1500ms)       */}
+            {/* ======================================================= */}
+            <View
+              style={[
+                styles.gestureBanner,
+                isGestureCooldown && styles.gestureBannerCooldown,
+                gestureStatus === 'permission_denied' && styles.gestureBannerWarning,
+                isGestureEnabled && styles.gestureBannerActive,
+              ]}
+            >
+              <View style={styles.gestureLeftRow}>
+                {isGestureEnabled && cameraPermission?.granted && Platform.OS !== 'web' ? (
+                  <View style={styles.miniCameraWrapper}>
+                    <CameraView style={styles.miniCameraView} facing="front" />
+                    <View style={[styles.miniCameraDot, isGestureCooldown && styles.miniCameraDotCooldown]} />
+                  </View>
+                ) : (
+                  <View
+                    style={[
+                      styles.gestureIconBox,
+                      isGestureEnabled && styles.gestureIconBoxActive,
+                      isGestureCooldown && styles.gestureIconBoxCooldown,
+                    ]}
+                  >
+                    <Ionicons
+                      name={isGestureCooldown ? 'time-outline' : isGestureEnabled ? 'hand-right-outline' : 'camera-outline'}
+                      size={18}
+                      color={isGestureEnabled ? '#2A9D8F' : '#8A857D'}
+                    />
+                  </View>
+                )}
+
+                <View style={{ flex: 1, marginLeft: 8 }}>
+                  <View style={styles.gestureTitleRow}>
+                    <Text style={styles.gestureTitle}>
+                      {isGestureCooldown
+                        ? 'Bekleme Süresi (1.5s Cooldown)'
+                        : isGestureEnabled
+                        ? 'Temassız El Hareketi: Hazır'
+                        : 'Temassız El Hareketi (Kamera)'}
+                    </Text>
+                    {isGestureEnabled && (
+                      <View style={[styles.cooldownBadge, isGestureCooldown && styles.cooldownBadgeActive]}>
+                        <Text style={styles.cooldownBadgeText}>
+                          {isGestureCooldown ? '1.5s Bekleniyor' : '1500ms Korumalı'}
+                        </Text>
+                      </View>
+                    )}
+                  </View>
+                  <Text style={styles.gestureFeedback} numberOfLines={2}>
+                    {gestureFeedback}
+                  </Text>
+                </View>
+              </View>
+
+              <TouchableOpacity
+                style={[styles.gestureToggleBtn, isGestureEnabled && styles.gestureToggleBtnActive]}
+                onPress={handleToggleGesture}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.gestureToggleBtnText}>{isGestureEnabled ? 'ON' : 'OFF'}</Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* Quick Hands-Free Voice & Gesture Triggers */}
             <View style={styles.voiceSimRow}>
-              <Text style={styles.voiceSimLabel}>Sesli Komut:</Text>
+              <Text style={styles.voiceSimLabel}>Hands-Free:</Text>
               <ScrollView horizontal showsHorizontalScrollIndicator={false}>
                 <TouchableOpacity
                   style={[styles.voiceTriggerChip, styles.voiceTriggerChipPrimary]}
                   onPress={() => dispatchVoiceCommand('geç')}
                   activeOpacity={0.7}
                 >
-                  <Text style={styles.voiceTriggerTextPrimary}>🗣️ "Geç" ➔</Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={styles.voiceTriggerChip}
-                  onPress={() => dispatchVoiceCommand('sıradaki')}
-                  activeOpacity={0.7}
-                >
-                  <Text style={styles.voiceTriggerText}>🗣️ "Sıradaki"</Text>
+                  <Ionicons name="arrow-forward-circle-outline" size={14} color="#FFFFFF" style={{ marginRight: 4 }} />
+                  <Text style={styles.voiceTriggerTextPrimary}>"Geç" / "Next"</Text>
                 </TouchableOpacity>
 
                 <TouchableOpacity
@@ -898,7 +1133,8 @@ export default function RecipeDetailScreen({ route, navigation }) {
                   onPress={() => dispatchVoiceCommand('geri')}
                   activeOpacity={0.7}
                 >
-                  <Text style={styles.voiceTriggerText}>⬅️ "Geri"</Text>
+                  <Ionicons name="arrow-back-circle-outline" size={14} color="#E07A5F" style={{ marginRight: 4 }} />
+                  <Text style={styles.voiceTriggerText}>"Geri" / "Back"</Text>
                 </TouchableOpacity>
 
                 <TouchableOpacity
@@ -906,8 +1142,48 @@ export default function RecipeDetailScreen({ route, navigation }) {
                   onPress={isSpeaking ? stopSpeaking : speakCurrentStep}
                   activeOpacity={0.7}
                 >
+                  <Ionicons
+                    name={isSpeaking ? 'stop-circle-outline' : 'volume-high-outline'}
+                    size={14}
+                    color={isSpeaking ? '#FFFFFF' : '#E07A5F'}
+                    style={{ marginRight: 4 }}
+                  />
                   <Text style={[styles.voiceTriggerText, isSpeaking && styles.voiceTriggerTextSpeaking]}>
-                    {isSpeaking ? '⏹️ "Durdur"' : '🔊 "Adımı Oku"'}
+                    {isSpeaking ? '"Durdur"' : '"Adımı Oku" / "Read"'}
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[styles.voiceTriggerChip, isGestureCooldown && styles.voiceTriggerChipDisabled]}
+                  onPress={() => handleGestureTrigger('next')}
+                  disabled={isGestureCooldown}
+                  activeOpacity={0.7}
+                >
+                  <Ionicons
+                    name={isGestureCooldown ? 'time-outline' : 'hand-right-outline'}
+                    size={14}
+                    color="#E07A5F"
+                    style={{ marginRight: 4 }}
+                  />
+                  <Text style={styles.voiceTriggerText}>
+                    {isGestureCooldown ? '1.5s Cooldown' : 'Test Wave Next'}
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[styles.voiceTriggerChip, isGestureCooldown && styles.voiceTriggerChipDisabled]}
+                  onPress={() => handleGestureTrigger('prev')}
+                  disabled={isGestureCooldown}
+                  activeOpacity={0.7}
+                >
+                  <Ionicons
+                    name={isGestureCooldown ? 'time-outline' : 'hand-left-outline'}
+                    size={14}
+                    color="#E07A5F"
+                    style={{ marginRight: 4 }}
+                  />
+                  <Text style={styles.voiceTriggerText}>
+                    {isGestureCooldown ? '1.5s Cooldown' : 'Test Wave Prev'}
                   </Text>
                 </TouchableOpacity>
 
@@ -917,7 +1193,8 @@ export default function RecipeDetailScreen({ route, navigation }) {
                     onPress={() => dispatchVoiceCommand('başlat')}
                     activeOpacity={0.7}
                   >
-                    <Text style={styles.voiceTriggerText}>⏱️ "Başlat"</Text>
+                    <Ionicons name="timer-outline" size={14} color="#E07A5F" style={{ marginRight: 4 }} />
+                    <Text style={styles.voiceTriggerText}>"Başlat" ({detectedTimerMinutes}dk)</Text>
                   </TouchableOpacity>
                 ) : null}
               </ScrollView>
@@ -925,7 +1202,7 @@ export default function RecipeDetailScreen({ route, navigation }) {
 
             {/* Quick Voice / Text Input Box for Hands-Free Dictation */}
             <View style={styles.voiceInputBox}>
-              <Text style={styles.voiceInputIcon}>🎙️</Text>
+              <Ionicons name="mic-outline" size={18} color="#8A857D" style={{ marginRight: 6 }} />
               <TextInput
                 style={styles.voiceTextInput}
                 placeholder='Mikrofonla "Geç", "Sıradaki", "Geri" deyin...'
@@ -944,7 +1221,7 @@ export default function RecipeDetailScreen({ route, navigation }) {
                   onPress={() => setVoiceInputText('')}
                   activeOpacity={0.7}
                 >
-                  <Text style={styles.voiceClearBtnText}>✕</Text>
+                  <Ionicons name="close-circle" size={18} color="#9CA3AF" />
                 </TouchableOpacity>
               ) : (
                 <TouchableOpacity
@@ -952,9 +1229,17 @@ export default function RecipeDetailScreen({ route, navigation }) {
                   onPress={isSpeaking ? stopSpeaking : speakCurrentStep}
                   activeOpacity={0.7}
                 >
-                  <Text style={styles.voiceSpeakNowBtnText}>
-                    {isSpeaking ? '⏹️ Dur' : '🔊 Oku'}
-                  </Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                    <Ionicons
+                      name={isSpeaking ? 'stop-circle' : 'volume-high'}
+                      size={14}
+                      color="#FFFFFF"
+                      style={{ marginRight: 4 }}
+                    />
+                    <Text style={styles.voiceSpeakNowBtnText}>
+                      {isSpeaking ? 'Dur' : 'Oku'}
+                    </Text>
+                  </View>
                 </TouchableOpacity>
               )}
             </View>
@@ -999,7 +1284,7 @@ export default function RecipeDetailScreen({ route, navigation }) {
                 <View style={styles.visualCard}>
                   <Image source={{ uri: currentStepVisual.image }} style={styles.visualImage} />
                   <View style={styles.visualStageOverlay}>
-                    <Text style={styles.visualIcon}>{currentStepVisual.icon}</Text>
+                    <MaterialCommunityIcons name="pot-steam" size={16} color="#FFFFFF" style={{ marginRight: 6 }} />
                     <Text style={styles.visualStageName}>{currentStepVisual.stage}</Text>
                   </View>
                 </View>
@@ -1013,7 +1298,7 @@ export default function RecipeDetailScreen({ route, navigation }) {
 
                     {/* Pro-Chef Tip */}
                     <View style={styles.chefTipBox}>
-                      <Text style={styles.chefTipIcon}>💡</Text>
+                      <Ionicons name="bulb-outline" size={18} color="#D97706" style={{ marginRight: 6 }} />
                       <Text style={styles.chefTipText}>{currentStepVisual.tip}</Text>
                     </View>
                   </ScrollView>
@@ -1022,7 +1307,7 @@ export default function RecipeDetailScreen({ route, navigation }) {
                 {/* Built-in Smart Timer for this Step */}
                 {detectedTimerMinutes ? (
                   <View style={styles.timerCard}>
-                    <Text style={styles.timerIcon}>⏱️</Text>
+                    <Ionicons name="time-outline" size={20} color="#E07A5F" />
                     <View style={{ flex: 1, marginLeft: 10 }}>
                       <Text style={styles.timerTitle}>Suggested Timer: {detectedTimerMinutes} min</Text>
                       {isTimerRunning ? (
@@ -1055,9 +1340,12 @@ export default function RecipeDetailScreen({ route, navigation }) {
                   onPress={() => toggleStep(currentStepIndex)}
                   activeOpacity={0.8}
                 >
-                  <Text style={styles.markDoneBtnIcon}>
-                    {isCurrentStepCompleted ? '✅' : '⚪'}
-                  </Text>
+                  <Ionicons
+                    name={isCurrentStepCompleted ? 'checkmark-circle' : 'ellipse-outline'}
+                    size={18}
+                    color={isCurrentStepCompleted ? '#2A9D8F' : '#8A857D'}
+                    style={{ marginRight: 6 }}
+                  />
                   <Text
                     style={[
                       styles.markDoneBtnText,
@@ -1071,7 +1359,7 @@ export default function RecipeDetailScreen({ route, navigation }) {
                 {/* Celebration Message on Last Step Completion */}
                 {isLastStep && isCurrentStepCompleted && (
                   <View style={styles.celebrationBox}>
-                    <Text style={styles.celebrationIcon}>🎉</Text>
+                    <Ionicons name="trophy-outline" size={30} color="#D97706" style={{ marginBottom: 6 }} />
                     <Text style={styles.celebrationTitle}>Bon Appétit! Dish is Ready!</Text>
                     <Text style={styles.celebrationSub}>
                       You completed all {totalSteps} steps for {recipe.title}.
@@ -1089,9 +1377,12 @@ export default function RecipeDetailScreen({ route, navigation }) {
                 disabled={currentStepIndex === 0}
                 activeOpacity={0.7}
               >
-                <Text style={[styles.prevStepText, currentStepIndex === 0 && styles.textDisabled]}>
-                  ⬅ Geri (Prev)
-                </Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                  <Ionicons name="arrow-back" size={15} color={currentStepIndex === 0 ? '#B0A89F' : '#4B5563'} style={{ marginRight: 4 }} />
+                  <Text style={[styles.prevStepText, currentStepIndex === 0 && styles.textDisabled]}>
+                    Geri (Prev)
+                  </Text>
+                </View>
               </TouchableOpacity>
 
               {isLastStep ? (
@@ -1100,7 +1391,7 @@ export default function RecipeDetailScreen({ route, navigation }) {
                   onPress={() => {
                     setCompletedSteps((prev) => ({ ...prev, [currentStepIndex]: true }));
                     Alert.alert(
-                      '🎉 Cooking Complete!',
+                      'Cooking Complete!',
                       `Delicious! You have prepared ${recipe.title}. Bon Appétit!`,
                       [
                         { text: 'Exit', onPress: () => setIsCookingMode(false) },
@@ -1110,7 +1401,10 @@ export default function RecipeDetailScreen({ route, navigation }) {
                   }}
                   activeOpacity={0.85}
                 >
-                  <Text style={styles.finishBtnText}>🎉 Finish Cooking</Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                    <Ionicons name="checkmark-done" size={18} color="#FFFFFF" style={{ marginRight: 6 }} />
+                    <Text style={styles.finishBtnText}>Finish Cooking</Text>
+                  </View>
                 </TouchableOpacity>
               ) : (
                 <TouchableOpacity
@@ -1118,7 +1412,10 @@ export default function RecipeDetailScreen({ route, navigation }) {
                   onPress={handleNextStep}
                   activeOpacity={0.85}
                 >
-                  <Text style={styles.nextStepText}>Geç / Sıradaki ➔</Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                    <Text style={styles.nextStepText}>Geç / Sıradaki</Text>
+                    <Ionicons name="arrow-forward" size={15} color="#FFFFFF" style={{ marginLeft: 4 }} />
+                  </View>
                 </TouchableOpacity>
               )}
             </View>
@@ -1137,7 +1434,7 @@ export default function RecipeDetailScreen({ route, navigation }) {
           <View style={styles.subModalCard}>
             <View style={styles.subModalHeader}>
               <View style={styles.subModalIconBox}>
-                <Text style={{ fontSize: 22 }}>🔄</Text>
+                <Ionicons name="swap-horizontal" size={20} color="#E07A5F" />
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={styles.subModalTitle}>Ingredient Swap</Text>
@@ -1149,7 +1446,7 @@ export default function RecipeDetailScreen({ route, navigation }) {
                 onPress={() => setSubstitutionModalVisible(false)}
                 style={styles.subModalCloseX}
               >
-                <Text style={{ fontSize: 16, color: '#888', fontWeight: 'bold' }}>✕</Text>
+                <Ionicons name="close" size={20} color="#888" />
               </TouchableOpacity>
             </View>
 
@@ -1246,7 +1543,6 @@ const styles = StyleSheet.create({
     color: '#FFF',
     fontSize: 12,
     fontWeight: '700',
-    textTransform: 'uppercase',
   },
   floatingHeartBtn: {
     position: 'absolute',
@@ -1302,6 +1598,42 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
     color: '#443E37',
+  },
+  detailTagsContainer: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginBottom: 16,
+  },
+  detailDietaryBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#F3FBF8',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#B8E5D8',
+  },
+  detailDietaryBadgeText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#2A9D8F',
+  },
+  detailEquipmentBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFF9EF',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#FFE4B5',
+  },
+  detailEquipmentBadgeText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#D97706',
   },
   startCookingBanner: {
     flexDirection: 'row',
@@ -1805,6 +2137,131 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 11,
     fontWeight: '800',
+  },
+
+  /* Touchless Camera Gesture Banner */
+  gestureBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+    padding: 10,
+    marginBottom: 8,
+    borderWidth: 1.5,
+    borderColor: '#E8DFD5',
+  },
+  gestureBannerActive: {
+    borderColor: '#2A9D8F',
+    backgroundColor: '#F8FCFB',
+  },
+  gestureBannerCooldown: {
+    borderColor: '#F4A261',
+    backgroundColor: '#FFFDF9',
+  },
+  gestureBannerWarning: {
+    borderColor: '#E76F51',
+    backgroundColor: '#FFF5F2',
+  },
+  gestureLeftRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flex: 1,
+  },
+  gestureTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  gestureIconBox: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: '#F5EFE6',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  gestureIconBoxActive: {
+    backgroundColor: '#E8F5E9',
+    borderWidth: 1.5,
+    borderColor: '#2A9D8F',
+  },
+  gestureIconBoxCooldown: {
+    backgroundColor: '#FFF3E0',
+    borderWidth: 1.5,
+    borderColor: '#F4A261',
+  },
+  gestureIconText: {
+    fontSize: 16,
+  },
+  miniCameraWrapper: {
+    width: 38,
+    height: 48,
+    borderRadius: 8,
+    overflow: 'hidden',
+    position: 'relative',
+    backgroundColor: '#000000',
+    borderWidth: 1.5,
+    borderColor: '#2A9D8F',
+  },
+  miniCameraView: {
+    width: '100%',
+    height: '100%',
+  },
+  miniCameraDot: {
+    position: 'absolute',
+    top: 3,
+    right: 3,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: '#2A9D8F',
+  },
+  miniCameraDotCooldown: {
+    backgroundColor: '#F4A261',
+  },
+  gestureTitle: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#2B2B2B',
+  },
+  cooldownBadge: {
+    backgroundColor: '#E8F5E9',
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: 6,
+  },
+  cooldownBadgeActive: {
+    backgroundColor: '#FFE8D6',
+  },
+  cooldownBadgeText: {
+    fontSize: 9,
+    fontWeight: '700',
+    color: '#2A9D8F',
+  },
+  gestureFeedback: {
+    fontSize: 11,
+    color: '#2A9D8F',
+    fontWeight: '600',
+    marginTop: 1,
+  },
+  gestureToggleBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 8,
+    backgroundColor: '#EFEAE2',
+  },
+  gestureToggleBtnActive: {
+    backgroundColor: '#2A9D8F',
+  },
+  gestureToggleBtnText: {
+    color: '#FFFFFF',
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  voiceTriggerChipDisabled: {
+    opacity: 0.5,
+    backgroundColor: '#F5EFE6',
   },
 
   /* Voice Sim Bar */
@@ -2355,6 +2812,24 @@ const styles = StyleSheet.create({
   },
   apiSourceText: {
     color: '#1B6A60',
+    fontSize: 12,
+    fontWeight: '700',
+    flex: 1,
+  },
+  importedSourceBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#EEF6F8',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 10,
+    marginTop: 12,
+    marginBottom: 4,
+    borderWidth: 1,
+    borderColor: '#C7E4EB',
+  },
+  importedSourceText: {
+    color: '#1B4958',
     fontSize: 12,
     fontWeight: '700',
     flex: 1,

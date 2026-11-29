@@ -1,12 +1,22 @@
-import React, { createContext, useContext, useState, useMemo, useRef } from 'react';
+import React, { createContext, useContext, useState, useMemo, useRef, useEffect } from 'react';
 import { RECIPES } from '../data/recipes';
 import {
   searchMealsFromApi,
   fetchRandomMealFromApi,
   fetchPopularMealsFromApi,
   loadMoreMealsFromApi,
+  importRecipeFromWebUrl,
   INITIAL_API_RECIPES,
 } from '../services/recipeApiService';
+import {
+  initDatabaseAsync,
+  seedInitialRecipesIfEmptyAsync,
+  getAllRecipesAsync,
+  insertOrUpdateRecipeAsync,
+  deleteRecipeAsync,
+  getFavoritesAsync,
+  toggleFavoriteDbAsync,
+} from '../database/recipeDb';
 
 const RecipeContext = createContext();
 
@@ -17,6 +27,54 @@ export function RecipeProvider({ children }) {
   const [apiError, setApiError] = useState(null);
   const [apiStatusMessage, setApiStatusMessage] = useState('');
   const loadMoreIndexRef = useRef(0);
+
+  // Universal Web Imported Recipes State
+  const [importedRecipes, setImportedRecipes] = useState([]);
+  const [isImporting, setIsImporting] = useState(false);
+  const [importError, setImportError] = useState(null);
+  const [importStatusMessage, setImportStatusMessage] = useState('');
+
+  // Persistent SQLite Database State
+  const [dbRecipes, setDbRecipes] = useState([]);
+  const [isDbReady, setIsDbReady] = useState(false);
+
+  // Initialize SQLite database on app launch, seed with built-in recipes if empty,
+  // and load persisted recipes and favorites directly into memory.
+  useEffect(() => {
+    let isMounted = true;
+
+    async function bootstrapDatabase() {
+      try {
+        await initDatabaseAsync();
+
+        // Seed initial local & curated API recipes if database is empty
+        const initialSeed = [...RECIPES, ...INITIAL_API_RECIPES];
+        await seedInitialRecipesIfEmptyAsync(initialSeed, ['1', '3']);
+
+        // Load stored recipes and favorites from SQLite
+        const storedRecipes = await getAllRecipesAsync();
+        const storedFavorites = await getFavoritesAsync();
+
+        if (isMounted) {
+          if (storedRecipes && storedRecipes.length > 0) {
+            setDbRecipes(storedRecipes);
+          }
+          if (storedFavorites && storedFavorites.length > 0) {
+            setFavorites(storedFavorites);
+          }
+          setIsDbReady(true);
+        }
+      } catch (err) {
+        console.warn('RecipeContext SQLite bootstrap notice:', err);
+        if (isMounted) setIsDbReady(true);
+      }
+    }
+
+    bootstrapDatabase();
+    return () => {
+      isMounted = false;
+    };
+  }, []);
 
   // Favorites State
   const [favorites, setFavorites] = useState(['1', '3']); // initial sample favorites for demo
@@ -34,17 +92,55 @@ export function RecipeProvider({ children }) {
   // Dietary Preferences State (Vegetarian, Vegan, Gluten-Free, Dairy-Free, Low-Carb, Halal, Nut-Free)
   const [dietaryPreferences, setDietaryPreferences] = useState(['Vegetarian']);
 
+  // Multi-dimensional Tag Filters State (Dietary & Equipment multi-select with AND logic)
+  const [selectedTags, setSelectedTags] = useState([]);
+
+  const toggleTagFilter = (tag) => {
+    setSelectedTags((prev) =>
+      prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]
+    );
+  };
+
+  const clearTagFilters = () => {
+    setSelectedTags([]);
+  };
+
+  const isTagSelected = (tag) => selectedTags.includes(tag);
+
+  // Helper: Evaluates whether a recipe satisfies EVERY selected tag (AND logic)
+  const recipeMatchesTags = (recipe, tagsToCheck = selectedTags) => {
+    if (!tagsToCheck || tagsToCheck.length === 0) return true;
+
+    const dietaryTags = recipe.tags?.dietary || recipe.dietary || [];
+    const equipmentTags = recipe.tags?.equipment || [];
+    const allTags = [...dietaryTags, ...equipmentTags].map((t) =>
+      (t || '').toString().toLowerCase().trim()
+    );
+
+    return tagsToCheck.every((filterTag) => {
+      const target = (filterTag || '').toString().toLowerCase().trim();
+      return allTags.some((tag) => tag === target || tag.includes(target) || target.includes(tag));
+    });
+  };
+
   const toggleDietaryPreference = (pref) => {
     setDietaryPreferences((prev) =>
       prev.includes(pref) ? prev.filter((p) => p !== pref) : [...prev, pref]
     );
   };
 
-  // Toggle favorite status
+  // Toggle favorite status with immediate SQLite persistence
   const toggleFavorite = (recipeId) => {
-    setFavorites((prev) =>
-      prev.includes(recipeId) ? prev.filter((id) => id !== recipeId) : [...prev, recipeId]
-    );
+    const idStr = String(recipeId);
+    setFavorites((prev) => {
+      const exists = prev.includes(idStr);
+      const updated = exists ? prev.filter((id) => id !== idStr) : [...prev, idStr];
+      // Persist to SQLite immediately
+      toggleFavoriteDbAsync(idStr).catch((err) =>
+        console.warn('SQLite toggleFavorite notice:', err)
+      );
+      return updated;
+    });
   };
 
   const isFavorite = (recipeId) => favorites.includes(recipeId);
@@ -230,13 +326,84 @@ export function RecipeProvider({ children }) {
     }
   };
 
-  // Combined Recipe Collection (Offline Base + Live API Fetched)
+  // Universal URL / Recipe Importer (Schema.org/Recipe JSON-LD + Multi-Language Translation + SQLite Persistence)
+  const importRecipe = async (url) => {
+    if (!url || !url.trim()) {
+      throw new Error('Please enter a valid recipe URL.');
+    }
+    setIsImporting(true);
+    setImportError(null);
+    setImportStatusMessage(`Importing and normalizing recipe from "${url}"...`);
+    try {
+      const normalizedRecipe = await importRecipeFromWebUrl(
+        url.trim(),
+        userProfile?.language || 'English'
+      );
+      if (normalizedRecipe) {
+        // Persist to SQLite immediately for offline access & restarts
+        await insertOrUpdateRecipeAsync(normalizedRecipe);
+
+        // Update in-memory state
+        setImportedRecipes((prev) => {
+          const map = new Map();
+          prev.forEach((r) => map.set(r.id, r));
+          map.set(normalizedRecipe.id, normalizedRecipe);
+          return Array.from(map.values());
+        });
+        setDbRecipes((prev) => {
+          const map = new Map();
+          prev.forEach((r) => map.set(r.id, r));
+          map.set(normalizedRecipe.id, normalizedRecipe);
+          return Array.from(map.values());
+        });
+        setImportStatusMessage(`Successfully imported "${normalizedRecipe.title}"!`);
+        return normalizedRecipe;
+      }
+      throw new Error('Could not parse recipe from the given link.');
+    } catch (err) {
+      setImportError(err.message);
+      setImportStatusMessage(`Import failed: ${err.message}`);
+      throw err;
+    } finally {
+      setIsImporting(false);
+    }
+  };
+
+  // Save or update a recipe in both SQLite and React state
+  const saveRecipe = async (recipe) => {
+    if (!recipe || !recipe.id) return null;
+    await insertOrUpdateRecipeAsync(recipe);
+    setDbRecipes((prev) => {
+      const map = new Map();
+      prev.forEach((r) => map.set(r.id, r));
+      map.set(recipe.id, recipe);
+      return Array.from(map.values());
+    });
+    return recipe;
+  };
+
+  // Delete a recipe from SQLite and React state
+  const deleteRecipe = async (recipeId) => {
+    if (!recipeId) return false;
+    await deleteRecipeAsync(recipeId);
+    setDbRecipes((prev) => prev.filter((r) => r.id !== recipeId));
+    setImportedRecipes((prev) => prev.filter((r) => r.id !== recipeId));
+    setFavorites((prev) => prev.filter((id) => id !== recipeId));
+    return true;
+  };
+
+  // Combined Recipe Collection (SQLite Local DB + Live TheMealDB + Universal Web Imported)
   const allRecipes = useMemo(() => {
     const map = new Map();
-    RECIPES.forEach((r) => map.set(r.id, r));
+    if (dbRecipes.length > 0) {
+      dbRecipes.forEach((r) => map.set(r.id, r));
+    } else {
+      RECIPES.forEach((r) => map.set(r.id, r));
+    }
     apiRecipes.forEach((r) => map.set(r.id, r));
+    importedRecipes.forEach((r) => map.set(r.id, r));
     return Array.from(map.values());
-  }, [apiRecipes]);
+  }, [dbRecipes, apiRecipes, importedRecipes]);
 
   // Find recipes by given list of ingredients (AI Pantry Matching)
   const findMatchingRecipes = (availableIngredients) => {
@@ -292,6 +459,11 @@ export function RecipeProvider({ children }) {
         fetchRandomRecipe,
         fetchPopularApiRecipes,
         loadMoreApiRecipes,
+        importedRecipes,
+        importRecipe,
+        isImporting,
+        importError,
+        importStatusMessage,
         favorites,
         favoriteRecipes,
         toggleFavorite,
@@ -303,8 +475,17 @@ export function RecipeProvider({ children }) {
         dietaryPreferences,
         setDietaryPreferences,
         toggleDietaryPreference,
+        selectedTags,
+        setSelectedTags,
+        toggleTagFilter,
+        clearTagFilters,
+        isTagSelected,
+        recipeMatchesTags,
         formatIngredientAmount,
         findMatchingRecipes,
+        isDbReady,
+        saveRecipe,
+        deleteRecipe,
       }}
     >
       {children}

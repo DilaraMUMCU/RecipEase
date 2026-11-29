@@ -1,18 +1,22 @@
 import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 
 export default function BottomTabBar({ activeTab, onTabPress }) {
   const tabs = [
-    { key: 'Home', label: 'Home', icon: '🏠' },
-    { key: 'Favorites', label: 'Favorites', icon: '🤍' },
-    { key: 'Scan', label: 'AI Scan', icon: '📸' },
-    { key: 'Profile', label: 'Profile', icon: '👤' },
+    { key: 'Home', label: 'Home', iconType: 'ion', activeIcon: 'home', inactiveIcon: 'home-outline' },
+    { key: 'Favorites', label: 'Favorites', iconType: 'ion', activeIcon: 'heart', inactiveIcon: 'heart-outline' },
+    { key: 'Scan', label: 'AI Scan', iconType: 'ion', activeIcon: 'camera', inactiveIcon: 'camera-outline' },
+    { key: 'Chat', label: 'Chef AI', iconType: 'mci', activeIcon: 'chef-hat', inactiveIcon: 'chef-hat' },
+    { key: 'Profile', label: 'Profile', iconType: 'ion', activeIcon: 'person', inactiveIcon: 'person-outline' },
   ];
 
   return (
     <View style={styles.container}>
       {tabs.map((tab) => {
         const isActive = activeTab === tab.key;
+        const iconColor = isActive ? '#E76F51' : '#8E877E';
+
         return (
           <TouchableOpacity
             key={tab.key}
@@ -20,9 +24,21 @@ export default function BottomTabBar({ activeTab, onTabPress }) {
             onPress={() => onTabPress(tab.key)}
             activeOpacity={0.7}
           >
-            <Text style={[styles.tabIcon, isActive && styles.tabIconActive]}>
-              {tab.key === 'Favorites' && isActive ? '❤️' : tab.icon}
-            </Text>
+            <View style={styles.iconContainer}>
+              {tab.iconType === 'mci' ? (
+                <MaterialCommunityIcons
+                  name={tab.activeIcon}
+                  size={22}
+                  color={iconColor}
+                />
+              ) : (
+                <Ionicons
+                  name={isActive ? tab.activeIcon : tab.inactiveIcon}
+                  size={22}
+                  color={iconColor}
+                />
+              )}
+            </View>
             <Text style={[styles.tabLabel, isActive && styles.tabLabelActive]}>
               {tab.label}
             </Text>
@@ -53,14 +69,11 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 12,
   },
-  tabIcon: {
-    fontSize: 20,
+  iconContainer: {
+    height: 24,
+    justifyContent: 'center',
+    alignItems: 'center',
     marginBottom: 3,
-    opacity: 0.6,
-  },
-  tabIconActive: {
-    opacity: 1,
-    transform: [{ scale: 1.1 }],
   },
   tabLabel: {
     fontSize: 11,
@@ -68,7 +81,7 @@ const styles = StyleSheet.create({
     color: '#8E877E',
   },
   tabLabelActive: {
-    color: '#2B2B2B',
+    color: '#E76F51',
     fontWeight: '800',
   },
 });
