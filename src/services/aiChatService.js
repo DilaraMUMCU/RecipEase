@@ -291,11 +291,11 @@ HOW YOU MUST FORMAT YOUR RESPONSES:
 /**
  * Parses Gemini response text to extract conversational narrative and any embedded structured recipe JSONs.
  */
-function parseSousChefResponse(responseText) {
+export function parseSousChefResponse(responseText) {
   let cleanedText = responseText || '';
   const recipes = [];
 
-  // Look for ```recipe-json ... ``` or ```json ... ``` blocks
+  // 1. Look for ```recipe-json ... ``` or ```json ... ``` blocks
   const recipeRegex = /```(?:recipe-json|json)?\s*(\{[\s\S]*?\})\s*```/g;
   let match;
 
@@ -315,6 +315,21 @@ function parseSousChefResponse(responseText) {
   // Remove the JSON code block from the user-facing text so chat bubbles stay clean and conversational
   cleanedText = cleanedText.replace(/```(?:recipe-json|json)?\s*\{[\s\S]*?\}\s*```/g, '').trim();
 
+  // 2. Fallback: If no fenced block was captured, search for raw JSON containing recipe fields
+  if (recipes.length === 0) {
+    const rawJsonRegex = /\{[\s\S]*?"title"[\s\S]*?"ingredients"[\s\S]*?\}/g;
+    let rawMatch;
+    while ((rawMatch = rawJsonRegex.exec(responseText)) !== null) {
+      try {
+        const parsed = JSON.parse(rawMatch[0]);
+        if (parsed && (parsed.title || parsed.ingredients || parsed.steps)) {
+          recipes.push(normalizeChefRecipe(parsed));
+          cleanedText = cleanedText.replace(rawMatch[0], '').trim();
+        }
+      } catch (_) {}
+    }
+  }
+
   // If text is empty because the entire response was JSON
   if (!cleanedText && recipes.length > 0) {
     cleanedText = `I have crafted a custom recipe for you: **${recipes[0].title}**! Check out the recipe card below and tap "Save to Recipes" or "Start Cooking" when you are ready.`;
@@ -327,143 +342,12 @@ function parseSousChefResponse(responseText) {
 }
 
 /**
- * Intelligent localized fallback generator when offline or no API key is set.
- */
-function generateFallbackChefResponse(prompt, { language = 'English', measurementSystem = 'Metric', dietaryPreferences = [] }) {
-  const lower = (prompt || '').toLowerCase();
-  const isTurkish = language?.toLowerCase().startsWith('tr') || lower.includes('nasıl') || lower.includes('tarif') || lower.includes('yemek');
-  const isImperial = measurementSystem === 'Imperial';
-
-  // Scenario 1: Halal dinner for guests
-  if (lower.includes('halal') || lower.includes('guest') || lower.includes('misafir')) {
-    const recipe = normalizeChefRecipe({
-      title: isTurkish ? "Saray Usulü Hünkar Beğendi & Pilav" : "Sultan's Beef Tenderloin over Roasted Eggplant Puree",
-      description: isTurkish
-        ? "Közlenmiş patlıcanlı kadifemsi beğendi yatağında lokum gibi pişen kuşbaşı dana eti."
-        : "Melt-in-your-mouth slow-simmered tender beef served over smoky roasted eggplant béchamel puree.",
-      category: 'Turkish',
-      cuisine: 'Turkish',
-      prepTime: '20 min',
-      cookTime: '45 min',
-      totalTime: '65 min',
-      servings: 5,
-      calories: 520,
-      tags: { dietary: ['Halal'], equipment: ['One-Pot'] },
-      ingredients: [
-        { name: isTurkish ? 'Kuşbaşı Dana Eti' : 'Beef Tenderloin / Stew Meat', amount: isImperial ? 24 : 750, unit: isImperial ? 'oz' : 'g', substitute: 'Chicken breast' },
-        { name: isTurkish ? 'Patlıcan (Közlenmiş)' : 'Roasted Eggplants', amount: 4, unit: 'pcs', substitute: 'Zucchini' },
-        { name: isTurkish ? 'Tereyağı' : 'Butter', amount: isImperial ? 2 : 50, unit: isImperial ? 'tbsp' : 'g', substitute: 'Olive oil' },
-        { name: isTurkish ? 'Süt' : 'Whole Milk', amount: isImperial ? 1.5 : 350, unit: isImperial ? 'cups' : 'ml', substitute: 'Oat milk' },
-        { name: isTurkish ? 'Kaşar Peyniri' : 'Aged Cheddar or Kasseri Cheese', amount: isImperial ? 4 : 100, unit: isImperial ? 'oz' : 'g', substitute: 'Parmesan' },
-        { name: isTurkish ? 'Domates Salçası' : 'Tomato Paste', amount: 2, unit: 'tbsp', substitute: 'Crushed tomatoes' },
-        { name: isTurkish ? 'Sarımsak & Soğan' : 'Garlic & Onion', amount: 2, unit: 'pcs', substitute: 'Shallots' },
-      ],
-      steps: [
-        isTurkish ? 'Eti tencereye alın, suyunu salıp çekene kadar kısık ateşte pişirin.' : 'Sear diced beef in olive oil over medium-high heat until nicely browned and tender.',
-        isTurkish ? 'Tereyağ, soğan ve sarımsağı ekleyip pembeleşinceye kadar soteleyin. Salçayı ekleyip sıcak suyla 25 dk pişirin.' : 'Add butter, finely chopped onion, garlic, and tomato paste. Simmer with broth for 25 minutes.',
-        isTurkish ? 'Ayrı bir tavada tereyağ ve unu kavurun. Közlenmiş patlıcanları ve yavaşça sütü ekleyip pürüzsüz kıvama getirin. Kaşarı ekleyin.' : 'Make a quick roux with butter and flour, whisk in warm milk and smoked eggplant mash until velvety, then melt in the grated cheese.',
-        isTurkish ? 'Servis tabağının tabanına sıcak beğendiyi yayın, üzerine etleri koyarak sıcak servis yapın.' : 'Spread warm eggplant purée onto serving plates and crown with the succulent stewed beef.'
-      ],
-    }, { servings: 5 });
-
-    return {
-      replyText: isTurkish
-        ? `5 kişilik harika bir Halal ziyafet menüsü hazırladım! Osmanlı saray mutfağının efsanesi **Hünkar Beğendi**, hem çok şık hem de misafirlerinizi büyüleyecek lezzette. Yanına tane tane pirinç pilavı ve taze mevsim salatası ekleyerek eksiksiz bir akşam yemeği sunabilirsiniz.`
-        : `I have crafted the ultimate Halal dinner centerpiece for your 5 guests: **Sultan's Beef over Smoky Eggplant Purée (Hünkar Beğendi)**! It feels wonderfully lavish, pairs beautifully with fluffy saffron pilaf, and can be prepped ahead effortlessly.`,
-      recipes: [recipe],
-    };
-  }
-
-  // Scenario 2: No-oven quick dessert
-  if (lower.includes('dessert') || lower.includes('no-oven') || lower.includes('tatlı') || lower.includes('fırınsız')) {
-    const recipe = normalizeChefRecipe({
-      title: isTurkish ? "Kadife Dokulu Fırınsız Çikolatalı Mus" : "Velvet 15-Minute No-Oven Dark Chocolate Pot",
-      description: isTurkish
-        ? "Fırın gerektirmeyen, sadece 4 malzemeyle hazırlanan ipeksi kıvamda zengin çikolatalı tatlı."
-        : "A luscious, restaurant-quality chocolate mousse requiring zero baking and ready in just 15 minutes.",
-      category: 'Dessert',
-      cuisine: 'International',
-      prepTime: '15 min',
-      cookTime: '0 min',
-      totalTime: '15 min',
-      servings: 4,
-      calories: 280,
-      tags: { dietary: ['Vegetarian', 'Halal', 'Gluten-Free'], equipment: ['No-Oven', 'No-Cook', 'One-Pot'] },
-      ingredients: [
-        { name: isTurkish ? 'Bitter Çikolata (%70)' : 'Dark Chocolate (70%)', amount: isImperial ? 7 : 200, unit: isImperial ? 'oz' : 'g', substitute: 'Semi-sweet chocolate' },
-        { name: isTurkish ? 'Süt Kreması' : 'Heavy Cream', amount: isImperial ? 1 : 250, unit: isImperial ? 'cups' : 'ml', substitute: 'Coconut cream' },
-        { name: isTurkish ? 'Vanilya Özütü' : 'Pure Vanilla Extract', amount: 1, unit: 'tsp', substitute: 'Almond extract' },
-        { name: isTurkish ? 'Deniz Tuzu' : 'Flaky Sea Salt', amount: 0.25, unit: 'tsp', substitute: 'Table salt' },
-        { name: isTurkish ? 'Taze Çilek veya Nane' : 'Fresh Berries or Mint', amount: 4, unit: 'sprigs', substitute: 'Crushed pistachios' },
-      ],
-      steps: [
-        isTurkish ? 'Çikolatayı ince parçalara doğrayın ve ısıya dayanıklı bir kaba alın.' : 'Chop dark chocolate finely and transfer to a heatproof mixing bowl.',
-        isTurkish ? 'Kremayı ocakta kaynama noktasına gelene kadar ısıtın (kaynatmayın).' : 'Gently heat cream in a saucepan until steam rises (do not let it boil).',
-        isTurkish ? 'Sıcak kremayı çikolatanın üzerine dökün, 1 dakika bekletip pürüzsüzleşene dek çırpın.' : 'Pour the hot cream over chopped chocolate, let sit for 60 seconds, then whisk gently until glossy and silk-smooth.',
-        isTurkish ? 'Kadehlere paylaştırıp 15 dakika dolapta soğutun. Taze meyvelerle servis yapın.' : 'Pour into ramekins, chill for 15 minutes, and garnish with fresh raspberries and a pinch of flaky salt.'
-      ],
-    }, { servings: 4 });
-
-    return {
-      replyText: isTurkish
-        ? `Fırınsız tatlı arayışınız için tam 15 dakikada hazırlayabileceğiniz **Kadife Dokulu Çikolatalı Mus** hazırladım! Ağızda eriyen kıvamı ve yoğun çikolata lezzetiyle hem pratik hem de gurme bir tatlı.`
-        : `Here is a rapid, no-bake miracle: **Velvet Dark Chocolate Pot de Crème**! It takes only 15 minutes, requires no oven whatsoever, and delivers decadent French bistro decadence with four simple ingredients.`,
-      recipes: [recipe],
-    };
-  }
-
-  // Scenario 3: Pantry ingredients (eggs, tomatoes, onion, etc.)
-  if (lower.includes('ingredient') || lower.includes('cook with') || lower.includes('pantry') || lower.includes('malzeme') || lower.includes('dolap')) {
-    const recipe = normalizeChefRecipe({
-      title: isTurkish ? "Tava Menemeni & Taze Ekmek" : "Mediterranean Rustic Skillet Shakshuka",
-      description: isTurkish
-        ? "Domates, biber, soğan ve sarımsakla ağır ateşte pişen, taze yumurtalarla zenginleştirilmiş nefis menemen."
-        : "A vibrant, aromatic skillet of poached eggs nestled in a spiced, slow-simmered tomato and pepper sauce.",
-      category: 'Main Dish',
-      cuisine: 'Mediterranean',
-      prepTime: '10 min',
-      cookTime: '15 min',
-      totalTime: '25 min',
-      servings: 3,
-      calories: 320,
-      tags: { dietary: ['Vegetarian', 'Halal', 'Gluten-Free'], equipment: ['One-Pot', 'No-Oven'] },
-      ingredients: [
-        { name: isTurkish ? 'Yumurta' : 'Fresh Farm Eggs', amount: 4, unit: 'pcs', substitute: 'Tofu scramble' },
-        { name: isTurkish ? 'Domates (Küp Doğranmış)' : 'Ripe Tomatoes (Diced)', amount: 3, unit: 'pcs', substitute: 'Canned crushed tomatoes' },
-        { name: isTurkish ? 'Yeşil Biber' : 'Bell Pepper or Green Chili', amount: 2, unit: 'pcs', substitute: 'Poblano or jalapeño' },
-        { name: isTurkish ? 'Zeytinyağı veya Tereyağı' : 'Olive Oil or Butter', amount: 2, unit: 'tbsp', substitute: 'Avocado oil' },
-        { name: isTurkish ? 'Beyaz Peynir veya Feta' : 'Feta or Goat Cheese', amount: isImperial ? 3 : 75, unit: isImperial ? 'oz' : 'g', substitute: 'Cheddar' },
-        { name: isTurkish ? 'Tuz & Karabiber & Pul Biber' : 'Salt, Black Pepper & Paprika', amount: 1, unit: 'tsp', substitute: 'Oregano' },
-      ],
-      steps: [
-        isTurkish ? 'Zeytinyağını tavada ısıtın, doğranmış biberleri ekleyip 3-4 dakika soteleyin.' : 'Warm olive oil in a wide skillet and sauté peppers until sweet and softened.',
-        isTurkish ? 'Küp doğranmış domatesleri ve baharatları ekleyin. Domatesler suyunu çekene kadar pişirin.' : 'Stir in chopped tomatoes, garlic, paprika, and a pinch of salt. Simmer 8 minutes until rich and jammy.',
-        isTurkish ? 'Tavada yuvalar açıp yumurtaları kırın. Kapağını kapatıp sarıları akışkan kalacak şekilde 4-5 dk pişirin.' : 'Make small indentations in the sauce and crack each egg into a well. Cover and gently poach for 4-5 minutes.',
-        isTurkish ? 'Üzerine ufalanmış peynir serpiştirip sıcak servis yapın.' : 'Scatter crumbled feta, fresh parsley, and warm crusty bread on the side.'
-      ],
-    }, { servings: 3 });
-
-    return {
-      replyText: isTurkish
-        ? `Elinizdeki malzemelerle harikalar yaratabiliriz! Tavadaki domates, biber ve yumurtayı bir araya getiren efsane bir **Tava Menemeni** hazırladım. Tek tavada 20 dakikada hazır ve ekstra bulaşık çıkarmıyor!`
-        : `With those classic kitchen staples, you have everything needed for a show-stopping **Mediterranean Skillet Shakshuka**! It is a complete high-protein one-pan meal that comes together in under 25 minutes.`,
-      recipes: [recipe],
-    };
-  }
-
-  // Default General Advice
-  return {
-    replyText: isTurkish
-      ? `Merhaba! Ben RecipEase Yapay Zeka Şefiniz Remy. 👨‍🍳\n\nMutfakla ilgili her türlü sorunuzda buradayım! Dolabınızdaki malzemelerle tarif üretmemi isteyebilir, özel diyetlere uygun menüler planlatabilir (Vegan, Halal, Glütensiz vb.) veya yemek teknikleri hakkında ipuçları alabilirsiniz. Neler pişirmek istersiniz?`
-      : `Hello! I am Chef Remy, your RecipEase AI Sous-Chef. 👨‍🍳\n\nI am here to help you craft irresistible dishes, suggest ingredient substitutions, build customized meal plans tailored to your ${dietaryPreferences.join(', ') || 'dietary'} goals, or turn whatever is in your fridge into dinner. What would you like to cook today?`,
-    recipes: [],
-  };
-}
-
-/**
  * Main AI Sous-Chef Chat function.
  * Connects directly to Google Gemini 2.5 Flash REST API with multi-turn conversation support,
  * streaming user profile constraints, and structured recipe parsing.
+ *
+ * Avoids Node-only SDKs by utilizing standard React Native / browser `fetch`.
+ * Throws a detailed descriptive error if the API key is missing or if the request fails (no mock fallback).
  */
 export async function sendSousChefMessageAsync({
   messages = [],
@@ -472,29 +356,18 @@ export async function sendSousChefMessageAsync({
   dietaryPreferences = [],
   apiKey = null,
 }) {
-  const activeKey = apiKey || process.env.EXPO_PUBLIC_GEMINI_API_KEY;
-  const latestMessage = messages[messages.length - 1];
-  const userPrompt = latestMessage ? latestMessage.text : '';
+  const activeKey = (apiKey || process.env.EXPO_PUBLIC_GEMINI_API_KEY || '').trim();
 
-  // If no Gemini API key configured, use intelligent localized fallback
-  if (!activeKey || activeKey.trim() === '' || activeKey === 'YOUR_GEMINI_API_KEY') {
-    // Artificial small delay for realistic typing feel
-    await new Promise((r) => setTimeout(r, 900));
-    const fallback = generateFallbackChefResponse(userPrompt, {
-      language: userProfile?.language || 'English',
-      measurementSystem,
-      dietaryPreferences,
-    });
-    return {
-      ...fallback,
-      isFallback: true,
-      notice: 'Running in offline simulation mode. Add EXPO_PUBLIC_GEMINI_API_KEY in .env for live Gemini 2.5 Flash.',
-    };
+  // 1. Strict API key check: Throw clear error if missing
+  if (!activeKey || activeKey === 'YOUR_GEMINI_API_KEY') {
+    throw new Error(
+      'Gemini API key is not configured. Please set EXPO_PUBLIC_GEMINI_API_KEY in your .env file or environment.'
+    );
   }
 
-  // Prepare Gemini 2.5 Flash REST API payload
+  // 2. Official Gemini 2.5 Flash REST endpoint
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(
-    activeKey.trim()
+    activeKey
   )}`;
 
   const systemInstruction = {
@@ -510,11 +383,35 @@ export async function sendSousChefMessageAsync({
   };
 
   // Convert previous message history into Gemini multi-turn contents format
-  // (Filter out internal metadata, only keep user and assistant turns)
-  const contents = messages.slice(-10).map((msg) => ({
-    role: msg.sender === 'user' ? 'user' : 'model',
-    parts: [{ text: msg.text || '' }],
-  }));
+  // Filter only user & chef messages, excluding error messages
+  const validTurns = messages
+    .filter((msg) => msg && (msg.sender === 'user' || msg.sender === 'chef') && !msg.isError)
+    .map((msg) => ({
+      role: msg.sender === 'user' ? 'user' : 'model',
+      parts: [{ text: (msg.text || '').trim() }],
+    }))
+    .filter((t) => t.parts[0].text.length > 0);
+
+  // Gemini contents array MUST start with role "user"
+  const firstUserIdx = validTurns.findIndex((t) => t.role === 'user');
+  let conversation = firstUserIdx !== -1 ? validTurns.slice(firstUserIdx) : [];
+
+  // Fallback if empty
+  if (conversation.length === 0) {
+    const lastMsg = messages[messages.length - 1];
+    const userText = lastMsg?.text || 'Hello Chef!';
+    conversation = [{ role: 'user', parts: [{ text: userText }] }];
+  }
+
+  // Merge consecutive turns with the same role to ensure alternating user / model
+  const contents = [];
+  for (const turn of conversation) {
+    if (contents.length > 0 && contents[contents.length - 1].role === turn.role) {
+      contents[contents.length - 1].parts[0].text += `\n\n${turn.parts[0].text}`;
+    } else {
+      contents.push({ role: turn.role, parts: [{ text: turn.parts[0].text }] });
+    }
+  }
 
   const requestBody = {
     contents,
@@ -526,11 +423,12 @@ export async function sendSousChefMessageAsync({
     },
   };
 
-  try {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 15000); // 15-second timeout
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 25000); // 25s timeout
 
-    const response = await fetch(endpoint, {
+  let response;
+  try {
+    response = await fetch(endpoint, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -538,39 +436,46 @@ export async function sendSousChefMessageAsync({
       body: JSON.stringify(requestBody),
       signal: controller.signal,
     });
-
+  } catch (fetchErr) {
+    if (fetchErr.name === 'AbortError') {
+      throw new Error('Gemini API request timed out after 25 seconds. Please check your internet connection.');
+    }
+    throw new Error(`Network error connecting to Gemini API: ${fetchErr.message}`);
+  } finally {
     clearTimeout(timeoutId);
-
-    if (!response.ok) {
-      const errBody = await response.text();
-      console.warn(`Gemini API error [${response.status}]:`, errBody);
-      throw new Error(`Gemini API returned status ${response.status}`);
-    }
-
-    const data = await response.json();
-    const rawModelText = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
-
-    if (!rawModelText) {
-      throw new Error('Empty response received from Gemini.');
-    }
-
-    const parsed = parseSousChefResponse(rawModelText);
-    return {
-      replyText: parsed.replyText,
-      recipes: parsed.recipes,
-      isFallback: false,
-    };
-  } catch (error) {
-    console.warn('Gemini Sous-Chef request failed, falling back:', error.message);
-    const fallback = generateFallbackChefResponse(userPrompt, {
-      language: userProfile?.language || 'English',
-      measurementSystem,
-      dietaryPreferences,
-    });
-    return {
-      ...fallback,
-      isFallback: true,
-      errorNotice: error.message,
-    };
   }
+
+  if (!response.ok) {
+    const errBody = await response.text();
+    let detailedMsg = '';
+    try {
+      const parsedJson = JSON.parse(errBody);
+      detailedMsg = parsedJson?.error?.message || errBody;
+    } catch (_) {
+      detailedMsg = errBody;
+    }
+    throw new Error(`Gemini API Error [${response.status}]: ${detailedMsg}`);
+  }
+
+  const data = await response.json();
+  const candidate = data.candidates?.[0];
+
+  if (!candidate) {
+    if (data.promptFeedback?.blockReason) {
+      throw new Error(`Prompt blocked by Gemini safety policy: ${data.promptFeedback.blockReason}`);
+    }
+    throw new Error('Gemini returned no response candidates.');
+  }
+
+  const rawModelText = candidate.content?.parts?.[0]?.text || '';
+  if (!rawModelText.trim()) {
+    throw new Error('Gemini returned an empty response.');
+  }
+
+  const parsed = parseSousChefResponse(rawModelText);
+  return {
+    replyText: parsed.replyText,
+    recipes: parsed.recipes,
+    rawText: rawModelText,
+  };
 }

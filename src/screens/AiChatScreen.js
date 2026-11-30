@@ -12,6 +12,7 @@ import {
   ActivityIndicator,
   Alert,
   ScrollView,
+  Modal,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
@@ -30,6 +31,14 @@ export default function AiChatScreen({ navigation }) {
     saveRecipe,
     allRecipes = [],
   } = useRecipes();
+
+  // API Key management state (reads from EXPO_PUBLIC_GEMINI_API_KEY with in-app override)
+  const [customApiKey, setCustomApiKey] = useState('');
+  const [showKeyModal, setShowKeyModal] = useState(false);
+  const [tempKeyInput, setTempKeyInput] = useState('');
+
+  const activeApiKey = (customApiKey || process.env.EXPO_PUBLIC_GEMINI_API_KEY || '').trim();
+  const isKeyConfigured = !!activeApiKey && activeApiKey !== 'YOUR_GEMINI_API_KEY';
 
   // Initial welcome message from Chef Remy
   const initialWelcome = {
@@ -88,6 +97,7 @@ export default function AiChatScreen({ navigation }) {
         userProfile,
         measurementSystem,
         dietaryPreferences,
+        apiKey: activeApiKey || null,
       });
 
       const chefMsg = {
@@ -96,19 +106,24 @@ export default function AiChatScreen({ navigation }) {
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         text: response.replyText,
         recipes: response.recipes || [],
-        isFallback: response.isFallback,
       };
 
       setMessages((prev) => [...prev, chefMsg]);
     } catch (err) {
+      const errorDetails = err?.message || 'Failed to communicate with Gemini.';
+      console.warn('Gemini Sous-Chef error:', errorDetails);
+
       const errorMsg = {
         id: `chef-err-${Date.now()}`,
         sender: 'chef',
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        text: `Pardon! I encountered a small hiccup in my kitchen: ${err.message}. Let me check your pantry again.`,
+        text: errorDetails,
+        isError: true,
         recipes: [],
       };
+
       setMessages((prev) => [...prev, errorMsg]);
+      Alert.alert('Gemini API Error', errorDetails);
     } finally {
       setIsThinking(false);
     }
@@ -246,6 +261,42 @@ export default function AiChatScreen({ navigation }) {
 
   const renderMessageItem = ({ item }) => {
     const isUser = item.sender === 'user';
+    const isError = !!item.isError;
+
+    if (isError) {
+      return (
+        <View style={[styles.messageRow, styles.messageRowChef]}>
+          <View style={styles.chefAvatarCircleError}>
+            <Ionicons name="alert" size={16} color="#DC2626" />
+          </View>
+
+          <View style={[styles.bubble, styles.bubbleError]}>
+            <View style={styles.errorHeaderRow}>
+              <Ionicons name="alert-circle" size={14} color="#DC2626" style={{ marginRight: 5 }} />
+              <Text style={styles.errorHeaderTitle}>Gemini API Error</Text>
+            </View>
+
+            <Text style={styles.errorBodyText}>{item.text}</Text>
+
+            {(!isKeyConfigured || item.text.includes('API key') || item.text.includes('key is')) && (
+              <TouchableOpacity
+                style={styles.errorKeyActionBtn}
+                onPress={() => {
+                  setTempKeyInput(activeApiKey);
+                  setShowKeyModal(true);
+                }}
+                activeOpacity={0.8}
+              >
+                <Ionicons name="key-outline" size={13} color="#FFFFFF" style={{ marginRight: 4 }} />
+                <Text style={styles.errorKeyActionText}>Configure Gemini API Key</Text>
+              </TouchableOpacity>
+            )}
+
+            <Text style={styles.timestampError}>{item.timestamp}</Text>
+          </View>
+        </View>
+      );
+    }
 
     return (
       <View style={[styles.messageRow, isUser ? styles.messageRowUser : styles.messageRowChef]}>
@@ -313,11 +364,50 @@ export default function AiChatScreen({ navigation }) {
             </View>
           </View>
 
-          <TouchableOpacity style={styles.clearBtn} onPress={handleClearChat} activeOpacity={0.7}>
-            <Ionicons name="trash-outline" size={13} color="#7A7267" style={{ marginRight: 3 }} />
-            <Text style={styles.clearBtnText}>Clear</Text>
-          </TouchableOpacity>
+          <View style={styles.headerRight}>
+            <TouchableOpacity
+              style={[styles.keyBadge, isKeyConfigured ? styles.keyBadgeReady : styles.keyBadgeMissing]}
+              onPress={() => {
+                setTempKeyInput(activeApiKey);
+                setShowKeyModal(true);
+              }}
+              activeOpacity={0.7}
+            >
+              <Ionicons
+                name={isKeyConfigured ? 'key' : 'key-outline'}
+                size={12}
+                color={isKeyConfigured ? '#2A9D8F' : '#E07A5F'}
+                style={{ marginRight: 4 }}
+              />
+              <Text style={[styles.keyBadgeText, isKeyConfigured ? styles.keyBadgeTextReady : styles.keyBadgeTextMissing]}>
+                {isKeyConfigured ? 'API Ready' : 'Set Key'}
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity style={styles.clearBtn} onPress={handleClearChat} activeOpacity={0.7}>
+              <Ionicons name="trash-outline" size={13} color="#7A7267" style={{ marginRight: 3 }} />
+              <Text style={styles.clearBtnText}>Clear</Text>
+            </TouchableOpacity>
+          </View>
         </View>
+
+        {/* Missing API Key Warning Banner */}
+        {!isKeyConfigured && (
+          <TouchableOpacity
+            style={styles.keyWarningBanner}
+            onPress={() => {
+              setTempKeyInput('');
+              setShowKeyModal(true);
+            }}
+            activeOpacity={0.8}
+          >
+            <Ionicons name="alert-circle-outline" size={15} color="#C53030" style={{ marginRight: 6 }} />
+            <Text style={styles.keyWarningText}>
+              Gemini API key missing. Tap here to enter key or set EXPO_PUBLIC_GEMINI_API_KEY in .env.
+            </Text>
+            <Ionicons name="chevron-forward" size={13} color="#C53030" />
+          </TouchableOpacity>
+        )}
 
         {/* Quick Suggestion Chips */}
         <View style={styles.quickPromptsBar}>
@@ -384,6 +474,76 @@ export default function AiChatScreen({ navigation }) {
           </TouchableOpacity>
         </View>
 
+        {/* API Key Configuration Modal */}
+        <Modal
+          visible={showKeyModal}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setShowKeyModal(false)}
+        >
+          <KeyboardAvoidingView
+            behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+            style={styles.keyModalOverlay}
+          >
+            <View style={styles.keyModalCard}>
+              <View style={styles.keyModalHeader}>
+                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                  <Ionicons name="key" size={18} color="#E76F51" style={{ marginRight: 6 }} />
+                  <Text style={styles.keyModalTitle}>Gemini API Key</Text>
+                </View>
+                <TouchableOpacity onPress={() => setShowKeyModal(false)}>
+                  <Ionicons name="close" size={20} color="#7A7267" />
+                </TouchableOpacity>
+              </View>
+
+              <Text style={styles.keyModalSubtitle}>
+                To chat live with Gemini 2.5 Flash, enter your Google AI Studio API key below, or define{' '}
+                <Text style={{ fontWeight: 'bold', color: '#2B2B2B' }}>EXPO_PUBLIC_GEMINI_API_KEY</Text> in your project's .env file.
+              </Text>
+
+              <TextInput
+                style={styles.keyModalInput}
+                placeholder="Paste Gemini API key (AIzaSy...)"
+                placeholderTextColor="#A0998E"
+                value={tempKeyInput}
+                onChangeText={setTempKeyInput}
+                autoCapitalize="none"
+                autoCorrect={false}
+              />
+
+              <View style={styles.keyModalBtnRow}>
+                {customApiKey ? (
+                  <TouchableOpacity
+                    style={styles.keyModalClearBtn}
+                    onPress={() => {
+                      setCustomApiKey('');
+                      setTempKeyInput('');
+                      setShowKeyModal(false);
+                      Alert.alert('Key Cleared', 'In-app key removed. Falling back to environment variables.');
+                    }}
+                  >
+                    <Text style={styles.keyModalClearText}>Clear</Text>
+                  </TouchableOpacity>
+                ) : null}
+
+                <TouchableOpacity
+                  style={styles.keyModalSaveBtn}
+                  onPress={() => {
+                    const trimmed = tempKeyInput.trim();
+                    setCustomApiKey(trimmed);
+                    setShowKeyModal(false);
+                    if (trimmed) {
+                      Alert.alert('API Key Saved', 'Gemini API key is configured and ready for live chatting!');
+                    }
+                  }}
+                >
+                  <Text style={styles.keyModalSaveText}>Save Key</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          </KeyboardAvoidingView>
+        </Modal>
+
         {/* Universal Bottom Tab Bar */}
         <BottomTabBar
           activeTab="Chat"
@@ -443,6 +603,37 @@ const styles = StyleSheet.create({
     color: '#8E877E',
     marginTop: 1,
   },
+  headerRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  keyBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    borderRadius: 14,
+    borderWidth: 1,
+  },
+  keyBadgeReady: {
+    backgroundColor: '#E8F5E9',
+    borderColor: '#A5D6A7',
+  },
+  keyBadgeMissing: {
+    backgroundColor: '#FDECEA',
+    borderColor: '#FFCDD2',
+  },
+  keyBadgeText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  keyBadgeTextReady: {
+    color: '#2E7D32',
+  },
+  keyBadgeTextMissing: {
+    color: '#C62828',
+  },
   clearBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -455,6 +646,21 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
     color: '#7A7267',
+  },
+  keyWarningBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFF5F5',
+    borderBottomWidth: 1,
+    borderBottomColor: '#FED7D7',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+  },
+  keyWarningText: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#C53030',
   },
   quickPromptsBar: {
     backgroundColor: '#FFFFFF',
@@ -769,5 +975,135 @@ const styles = StyleSheet.create({
   },
   sendButtonDisabled: {
     backgroundColor: '#E0D8CE',
+  },
+  // Error Message Styles
+  chefAvatarCircleError: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: '#FEE2E2',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 2,
+    borderWidth: 1,
+    borderColor: '#FCA5A5',
+  },
+  bubbleError: {
+    backgroundColor: '#FEF2F2',
+    borderColor: '#FECACA',
+    borderWidth: 1,
+    borderBottomLeftRadius: 4,
+  },
+  errorHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 4,
+  },
+  errorHeaderTitle: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#DC2626',
+  },
+  errorBodyText: {
+    fontSize: 13,
+    lineHeight: 18,
+    color: '#991B1B',
+  },
+  errorKeyActionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#DC2626',
+    borderRadius: 8,
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    marginTop: 10,
+    alignSelf: 'flex-start',
+  },
+  errorKeyActionText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  timestampError: {
+    fontSize: 10,
+    marginTop: 6,
+    alignSelf: 'flex-end',
+    color: '#EF4444',
+  },
+  // Key Modal Styles
+  keyModalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.55)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  keyModalCard: {
+    width: '100%',
+    maxWidth: 400,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    padding: 20,
+    shadowColor: '#000',
+    shadowOpacity: 0.15,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 8,
+  },
+  keyModalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 10,
+  },
+  keyModalTitle: {
+    fontSize: 17,
+    fontWeight: '800',
+    color: '#2B2B2B',
+  },
+  keyModalSubtitle: {
+    fontSize: 13,
+    lineHeight: 18,
+    color: '#6B6358',
+    marginBottom: 16,
+  },
+  keyModalInput: {
+    backgroundColor: '#FAF7F2',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#D8D0C5',
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    fontSize: 13,
+    color: '#2B2B2B',
+    marginBottom: 18,
+  },
+  keyModalBtnRow: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: 10,
+  },
+  keyModalClearBtn: {
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+    borderRadius: 10,
+    backgroundColor: '#F3EFEA',
+  },
+  keyModalClearText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#7A7267',
+  },
+  keyModalSaveBtn: {
+    paddingVertical: 10,
+    paddingHorizontal: 20,
+    borderRadius: 10,
+    backgroundColor: '#E76F51',
+  },
+  keyModalSaveText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#FFFFFF',
   },
 });
