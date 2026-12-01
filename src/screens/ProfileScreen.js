@@ -31,21 +31,11 @@ export default function ProfileScreen({ navigation }) {
     measurementSystem,
     setMeasurementSystem,
     dietaryPreferences = [],
+    setDietaryPreferences,
     toggleDietaryPreference,
   } = useRecipes();
 
   const [showDietaryModal, setShowDietaryModal] = useState(false);
-
-  const handleToggleMeasurement = () => {
-    const nextSystem = measurementSystem === 'Metric' ? 'Imperial' : 'Metric';
-    setMeasurementSystem(nextSystem);
-    Alert.alert(
-      'Measurement System Updated',
-      `All recipe ingredients will now automatically adapt to the ${nextSystem} system (${
-        nextSystem === 'Metric' ? 'Grams, Milliliters, Celsius' : 'Ounces, Cups, Fahrenheit'
-      }).`
-    );
-  };
 
   const menuItems = [
     {
@@ -56,20 +46,6 @@ export default function ProfileScreen({ navigation }) {
           'Account Details',
           `Name: ${userProfile.name}\nEmail: ${userProfile.email}\nSubscription: Premium (Free Student Tier)`
         ),
-    },
-    {
-      title: 'Dietary Preferences',
-      iconName: 'nutrition-outline',
-      badge: dietaryPreferences.length > 0 ? `${dietaryPreferences.length} Selected` : 'None',
-      highlight: dietaryPreferences.length > 0,
-      action: () => setShowDietaryModal(true),
-    },
-    {
-      title: 'Measurement System',
-      iconName: 'speedometer-outline',
-      badge: measurementSystem,
-      highlight: true,
-      action: handleToggleMeasurement,
     },
     {
       title: 'Language',
@@ -128,60 +104,121 @@ export default function ProfileScreen({ navigation }) {
             </View>
           </View>
 
-          {/* Active Dietary Lifestyle Overview Card */}
+          {/* Multi-Select Dietary Preferences Card */}
           <View style={styles.dietaryOverviewCard}>
             <View style={styles.dietaryHeaderRow}>
               <View style={styles.dietaryTitleRow}>
                 <Ionicons name="nutrition-outline" size={20} color="#2A9D8F" style={{ marginRight: 8 }} />
                 <Text style={styles.dietarySectionTitle}>Dietary Preferences</Text>
               </View>
-              <TouchableOpacity
-                onPress={() => setShowDietaryModal(true)}
-                activeOpacity={0.7}
-              >
-                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                  <Text style={styles.dietaryEditLink}>Customize</Text>
-                  <Ionicons name="create-outline" size={14} color="#E07A5F" style={{ marginLeft: 4 }} />
-                </View>
-              </TouchableOpacity>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                <Text style={styles.dietaryCountText}>
+                  {dietaryPreferences.length} selected
+                </Text>
+                {dietaryPreferences.length > 0 && setDietaryPreferences && (
+                  <TouchableOpacity
+                    onPress={() => setDietaryPreferences([])}
+                    activeOpacity={0.7}
+                  >
+                    <Text style={styles.dietaryEditLink}>Clear</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
             </View>
 
-            {dietaryPreferences.length === 0 ? (
-              <Text style={styles.dietaryEmptyText}>
-                No dietary restrictions selected. Tap "Customize" to personalize your meal recommendations.
-              </Text>
-            ) : (
-              <View style={styles.dietaryBadgeWrap}>
-                {dietaryPreferences.map((pref) => {
-                  const opt = DIETARY_OPTIONS.find((o) => o.id === pref);
-                  return (
-                    <TouchableOpacity
-                      key={pref}
-                      style={styles.dietaryPill}
-                      onPress={() => setShowDietaryModal(true)}
-                      activeOpacity={0.8}
+            <Text style={styles.sectionHelperText}>
+              Select one or more dietary options:
+            </Text>
+
+            <View style={styles.dietaryBadgeWrap}>
+              {DIETARY_OPTIONS.map((opt) => {
+                const isSelected = dietaryPreferences.includes(opt.id);
+                return (
+                  <TouchableOpacity
+                    key={opt.id}
+                    style={[
+                      styles.dietaryChip,
+                      isSelected && styles.dietaryChipSelected,
+                    ]}
+                    onPress={() => toggleDietaryPreference(opt.id)}
+                    activeOpacity={0.75}
+                  >
+                    <Ionicons
+                      name={isSelected ? 'checkbox' : 'square-outline'}
+                      size={16}
+                      color={isSelected ? '#2A9D8F' : '#9E968B'}
+                      style={{ marginRight: 6 }}
+                    />
+                    <Text
+                      style={[
+                        styles.dietaryChipText,
+                        isSelected && styles.dietaryChipTextSelected,
+                      ]}
                     >
-                      <Ionicons
-                        name={opt?.iconName || 'leaf-outline'}
-                        size={14}
-                        color="#2A9D8F"
-                        style={{ marginRight: 6 }}
-                      />
-                      <Text style={styles.dietaryPillText}>{pref}</Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-            )}
+                      {opt.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
           </View>
 
-          {/* Preference Info Banner */}
-          <View style={styles.infoBanner}>
-            <Ionicons name="bulb-outline" size={18} color="#D97706" style={{ marginRight: 8 }} />
-            <Text style={styles.infoBannerText}>
-              Universal Recipe Localization is active. Changing the measurement system below
-              automatically adapts every recipe in real-time.
-            </Text>
+          {/* Measurement System Radio Selection Card */}
+          <View style={styles.measurementCard}>
+            <View style={styles.dietaryHeaderRow}>
+              <View style={styles.dietaryTitleRow}>
+                <Ionicons name="speedometer-outline" size={20} color="#E07A5F" style={{ marginRight: 8 }} />
+                <Text style={styles.dietarySectionTitle}>Measurement System</Text>
+              </View>
+            </View>
+
+            <View style={styles.radioGroup}>
+              {[
+                {
+                  id: 'Metric',
+                  title: 'Metric',
+                  subtitle: 'Grams (g), Milliliters (ml), Celsius (°C)',
+                },
+                {
+                  id: 'Imperial',
+                  title: 'Imperial',
+                  subtitle: 'Ounces (oz), Cups, Fahrenheit (°F)',
+                },
+              ].map((unitOpt) => {
+                const isSelected = measurementSystem === unitOpt.id;
+                return (
+                  <TouchableOpacity
+                    key={unitOpt.id}
+                    style={[
+                      styles.radioOptionRow,
+                      isSelected && styles.radioOptionRowSelected,
+                    ]}
+                    onPress={() => setMeasurementSystem(unitOpt.id)}
+                    activeOpacity={0.75}
+                  >
+                    <View
+                      style={[
+                        styles.radioOuter,
+                        isSelected && styles.radioOuterSelected,
+                      ]}
+                    >
+                      {isSelected && <View style={styles.radioInner} />}
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text
+                        style={[
+                          styles.radioTitle,
+                          isSelected && styles.radioTitleSelected,
+                        ]}
+                      >
+                        {unitOpt.title}
+                      </Text>
+                      <Text style={styles.radioSubtitle}>{unitOpt.subtitle}</Text>
+                    </View>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
           </View>
 
           {/* Menu Items */}
@@ -351,9 +388,11 @@ export default function ProfileScreen({ navigation }) {
 }
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: '#FAF7F2' },
-  container: { flex: 1, backgroundColor: '#FAF7F2' },
+  safeArea: { flex: 1, minHeight: 0, backgroundColor: '#FAF7F2' },
+  container: { flex: 1, minHeight: 0, backgroundColor: '#FAF7F2' },
   scrollContent: {
+    flex: 1,
+    minHeight: 0,
     paddingHorizontal: 20,
     paddingTop: 16,
   },
@@ -462,6 +501,101 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
     color: '#2A9D8F',
+  },
+  dietaryCountText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#8A857D',
+  },
+  sectionHelperText: {
+    fontSize: 12,
+    color: '#7A7267',
+    marginBottom: 10,
+  },
+  dietaryChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FAF7F2',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#E5DDD0',
+  },
+  dietaryChipSelected: {
+    backgroundColor: '#EEF9F6',
+    borderColor: '#2A9D8F',
+  },
+  dietaryChipText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#554D44',
+  },
+  dietaryChipTextSelected: {
+    color: '#1F7A6F',
+    fontWeight: '700',
+  },
+
+  /* Measurement System Radio Card */
+  measurementCard: {
+    backgroundColor: '#FFFFFF',
+    padding: 16,
+    borderRadius: 20,
+    marginBottom: 16,
+    borderWidth: 1,
+    borderColor: '#EFEAE2',
+    elevation: 2,
+    shadowColor: '#000',
+    shadowOpacity: 0.04,
+    shadowRadius: 6,
+  },
+  radioGroup: {
+    gap: 10,
+  },
+  radioOptionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 12,
+    borderRadius: 14,
+    backgroundColor: '#FAF7F2',
+    borderWidth: 1.5,
+    borderColor: '#ECE6DB',
+  },
+  radioOptionRowSelected: {
+    backgroundColor: '#FFF5F1',
+    borderColor: '#E07A5F',
+  },
+  radioOuter: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    borderWidth: 2,
+    borderColor: '#B5ADA2',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 12,
+  },
+  radioOuterSelected: {
+    borderColor: '#E07A5F',
+  },
+  radioInner: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: '#E07A5F',
+  },
+  radioTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#3A352F',
+  },
+  radioTitleSelected: {
+    color: '#C85A3F',
+  },
+  radioSubtitle: {
+    fontSize: 12,
+    color: '#8A857D',
+    marginTop: 2,
   },
 
   /* Info Banner */

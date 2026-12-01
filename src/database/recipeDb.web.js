@@ -4,6 +4,7 @@
 
 const WEB_STORAGE_RECIPES = '@recipease_sqlite_recipes_v1';
 const WEB_STORAGE_FAVORITES = '@recipease_sqlite_favorites_v1';
+const WEB_STORAGE_CHATS = '@recipease_sqlite_chat_sessions_v1';
 
 export async function initDatabaseAsync() {
   if (typeof localStorage !== 'undefined') {
@@ -133,4 +134,60 @@ export async function toggleFavoriteDbAsync(recipeId) {
     await addFavoriteAsync(recipeId);
     return true;
   }
+}
+
+// =========================================================
+// AI SOUS-CHEF MULTI-CHAT SESSION PERSISTENCE
+// =========================================================
+
+export async function getAllChatSessionsAsync() {
+  if (typeof localStorage !== 'undefined') {
+    try {
+      const stored = localStorage.getItem(WEB_STORAGE_CHATS);
+      const list = stored ? JSON.parse(stored) : [];
+      return Array.isArray(list)
+        ? list.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
+        : [];
+    } catch (_) {
+      return [];
+    }
+  }
+  return [];
+}
+
+export async function saveChatSessionAsync(session) {
+  if (!session || !session.id) return null;
+  if (typeof localStorage !== 'undefined') {
+    try {
+      const list = await getAllChatSessionsAsync();
+      const idx = list.findIndex((s) => s.id === session.id);
+      const normalized = {
+        id: String(session.id),
+        title: String(session.title || 'New Chat'),
+        messages: session.messages || [],
+        updatedAt: Number(session.updatedAt || Date.now()),
+      };
+      if (idx >= 0) {
+        list[idx] = normalized;
+      } else {
+        list.unshift(normalized);
+      }
+      list.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+      localStorage.setItem(WEB_STORAGE_CHATS, JSON.stringify(list));
+      return normalized;
+    } catch (_) {}
+  }
+  return session;
+}
+
+export async function deleteChatSessionAsync(sessionId) {
+  if (!sessionId) return false;
+  if (typeof localStorage !== 'undefined') {
+    try {
+      const list = await getAllChatSessionsAsync();
+      const filtered = list.filter((s) => s.id !== String(sessionId));
+      localStorage.setItem(WEB_STORAGE_CHATS, JSON.stringify(filtered));
+    } catch (_) {}
+  }
+  return true;
 }

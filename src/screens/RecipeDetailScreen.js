@@ -74,7 +74,7 @@ export default function RecipeDetailScreen({ route, navigation }) {
 
   // Step visual information
   const currentStepText = recipe.steps[currentStepIndex] || '';
-  const currentStepVisual = getStepVisual(recipe.id, currentStepIndex, currentStepText);
+  const currentStepVisual = getStepVisual(recipe.id, currentStepIndex, currentStepText, recipe.image);
 
   // Keep ref synchronized with currentStepIndex
   useEffect(() => {
@@ -617,8 +617,13 @@ export default function RecipeDetailScreen({ route, navigation }) {
   const isCurrentStepCompleted = !!completedSteps[currentStepIndex];
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
-      <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
+    <SafeAreaView style={styles.safeArea} edges={['left', 'right', 'bottom']}>
+      <ScrollView
+        style={styles.container}
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={true}
+        nestedScrollEnabled={true}
+      >
         {/* Header Image */}
         <View style={styles.imageContainer}>
           <Image source={{ uri: recipe.image }} style={styles.image} />
@@ -701,15 +706,6 @@ export default function RecipeDetailScreen({ route, navigation }) {
               <Ionicons name="globe-outline" size={16} color="#2A9D8F" style={{ marginRight: 6 }} />
               <Text style={styles.apiSourceText}>
                 Live Cloud Recipe from TheMealDB API • {recipe.cuisine} Cuisine
-              </Text>
-            </View>
-          )}
-
-          {recipe.isImportedRecipe && (
-            <View style={styles.importedSourceBanner}>
-              <Ionicons name="cloud-download-outline" size={16} color="#E07A5F" style={{ marginRight: 6 }} />
-              <Text style={styles.importedSourceText}>
-                Imported from {recipe.source || 'Web'} • {recipe.cuisine} Cuisine
               </Text>
             </View>
           )}
@@ -892,8 +888,8 @@ export default function RecipeDetailScreen({ route, navigation }) {
             })}
           </View>
 
-          {/* Source citation */}
-          {recipe.source && (
+          {/* Source citation (for non-imported recipes) */}
+          {recipe.source && !recipe.isImportedRecipe && (
             <View style={styles.sourceFooter}>
               <Text style={styles.sourceText}>
                 Original source: <Text style={{ fontWeight: 'bold' }}>{recipe.source}</Text>
@@ -921,6 +917,16 @@ export default function RecipeDetailScreen({ route, navigation }) {
               <Text style={styles.shareBtnText}>Share</Text>
             </TouchableOpacity>
           </View>
+
+          {/* Imported From Banner at the very bottom of the recipe */}
+          {recipe.isImportedRecipe && (
+            <View style={[styles.importedSourceBanner, { marginTop: 18, marginBottom: 4 }]}>
+              <Ionicons name="cloud-download-outline" size={16} color="#E07A5F" style={{ marginRight: 6 }} />
+              <Text style={styles.importedSourceText}>
+                Imported from {recipe.source || 'Web'} • {recipe.cuisine} Cuisine
+              </Text>
+            </View>
+          )}
         </View>
       </ScrollView>
 
@@ -978,6 +984,12 @@ export default function RecipeDetailScreen({ route, navigation }) {
               <View style={[styles.progressBarFill, { width: `${progressPercent}%` }]} />
             </View>
 
+            <ScrollView
+              style={styles.modalBodyScroll}
+              contentContainerStyle={styles.modalBodyScrollContent}
+              showsVerticalScrollIndicator={true}
+              nestedScrollEnabled={true}
+            >
             {/* ======================================================= */}
             {/* HANDS-FREE VOICE ASSISTANT BANNER */}
             {/* ======================================================= */}
@@ -1291,17 +1303,15 @@ export default function RecipeDetailScreen({ route, navigation }) {
 
                 {/* Main Instruction Card */}
                 <View style={styles.instructionCard}>
-                  <ScrollView showsVerticalScrollIndicator={false}>
-                    <Text style={styles.instructionText}>
-                      {currentStepText}
-                    </Text>
+                  <Text style={styles.instructionText}>
+                    {currentStepText}
+                  </Text>
 
-                    {/* Pro-Chef Tip */}
-                    <View style={styles.chefTipBox}>
-                      <Ionicons name="bulb-outline" size={18} color="#D97706" style={{ marginRight: 6 }} />
-                      <Text style={styles.chefTipText}>{currentStepVisual.tip}</Text>
-                    </View>
-                  </ScrollView>
+                  {/* Pro-Chef Tip */}
+                  <View style={styles.chefTipBox}>
+                    <Ionicons name="bulb-outline" size={18} color="#D97706" style={{ marginRight: 6 }} />
+                    <Text style={styles.chefTipText}>{currentStepVisual.tip}</Text>
+                  </View>
                 </View>
 
                 {/* Built-in Smart Timer for this Step */}
@@ -1368,6 +1378,7 @@ export default function RecipeDetailScreen({ route, navigation }) {
                 )}
               </View>
             )}
+            </ScrollView>
 
             {/* Modal Bottom Navigation Controls */}
             <View style={styles.modalControlsRow}>
@@ -1515,11 +1526,17 @@ export default function RecipeDetailScreen({ route, navigation }) {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
+    minHeight: 0,
     backgroundColor: '#FAF7F2',
   },
   container: {
     flex: 1,
+    minHeight: 0,
     backgroundColor: '#FAF7F2',
+  },
+  scrollContent: {
+    flexGrow: 1,
+    paddingBottom: 48,
   },
   imageContainer: {
     position: 'relative',
@@ -1579,6 +1596,7 @@ const styles = StyleSheet.create({
   },
   metaRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     marginBottom: 18,
     gap: 8,
   },
@@ -2355,10 +2373,19 @@ const styles = StyleSheet.create({
     color: '#E07A5F',
   },
 
+  /* Modal Scrollable Body */
+  modalBodyScroll: {
+    flex: 1,
+    minHeight: 0,
+  },
+  modalBodyScrollContent: {
+    flexGrow: 1,
+    paddingBottom: 24,
+  },
+
   /* Step Container */
   stepContainer: {
-    flex: 1,
-    justifyContent: 'space-between',
+    gap: 10,
   },
   stepHeaderRow: {
     flexDirection: 'row',
@@ -2419,10 +2446,10 @@ const styles = StyleSheet.create({
 
   /* Instruction Card */
   instructionCard: {
-    flex: 1,
+    minHeight: 120,
     backgroundColor: '#FFFFFF',
     borderRadius: 16,
-    padding: 16,
+    padding: 18,
     borderWidth: 1.5,
     borderColor: '#EFEAE2',
     elevation: 2,

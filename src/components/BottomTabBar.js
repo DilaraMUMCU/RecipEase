@@ -5,9 +5,9 @@ import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 export default function BottomTabBar({ activeTab, onTabPress }) {
   const tabs = [
     { key: 'Home', label: 'Home', iconType: 'ion', activeIcon: 'home', inactiveIcon: 'home-outline' },
-    { key: 'Favorites', label: 'Favorites', iconType: 'ion', activeIcon: 'heart', inactiveIcon: 'heart-outline' },
-    { key: 'Scan', label: 'AI Scan', iconType: 'ion', activeIcon: 'camera', inactiveIcon: 'camera-outline' },
     { key: 'Chat', label: 'Chef AI', iconType: 'mci', activeIcon: 'chef-hat', inactiveIcon: 'chef-hat' },
+    { key: 'Scan', label: 'AI Scan', iconType: 'ion', activeIcon: 'camera', inactiveIcon: 'camera-outline' },
+    { key: 'Favorites', label: 'Favorites', iconType: 'ion', activeIcon: 'heart', inactiveIcon: 'heart-outline' },
     { key: 'Profile', label: 'Profile', iconType: 'ion', activeIcon: 'person', inactiveIcon: 'person-outline' },
   ];
 

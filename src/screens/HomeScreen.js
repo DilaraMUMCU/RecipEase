@@ -99,6 +99,7 @@ export default function HomeScreen({ navigation }) {
     loadMoreApiRecipes,
     importRecipe,
     isImporting,
+    deleteRecipe,
   } = useRecipes();
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All');
@@ -249,6 +250,16 @@ export default function HomeScreen({ navigation }) {
             </View>
           )}
 
+          {(item.isImportedRecipe || String(item.id).startsWith('ai-chef-')) && (
+            <TouchableOpacity
+              style={styles.cardDeleteBtn}
+              onPress={() => deleteRecipe(item.id)}
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            >
+              <Ionicons name="trash-outline" size={16} color="#DC2626" />
+            </TouchableOpacity>
+          )}
+
           <TouchableOpacity
             style={styles.cardHeartBtn}
             onPress={() => toggleFavorite(item.id)}
@@ -367,7 +378,6 @@ export default function HomeScreen({ navigation }) {
           {/* Brand Row */}
           <View style={styles.brandRow}>
             <View>
-              <Text style={styles.greeting}>Welcome to</Text>
               <Text style={styles.brandTitle}>RecipEase</Text>
             </View>
             <TouchableOpacity
@@ -434,24 +444,6 @@ export default function HomeScreen({ navigation }) {
           keyboardShouldPersistTaps="handled"
           ListHeaderComponent={
             <View style={styles.listHeaderContainer}>
-              {/* AI Camera Feature Banner */}
-              <TouchableOpacity
-                style={styles.scanBanner}
-                onPress={() => navigation.navigate('Scan')}
-                activeOpacity={0.85}
-              >
-                <View style={styles.scanIconBox}>
-                  <Ionicons name="camera-outline" size={24} color="#E76F51" />
-                </View>
-                <View style={styles.scanTextBox}>
-                  <Text style={styles.scanTitle}>AI Vision Pantry Scanner</Text>
-                  <Text style={styles.scanSubtitle}>
-                    Snap a photo of ingredients to get instant zero-waste recipes
-                  </Text>
-                </View>
-                <Ionicons name="chevron-forward" size={18} color="#554E45" style={{ marginLeft: 6 }} />
-              </TouchableOpacity>
-
               {/* Universal Web Recipe Importer Banner */}
               <TouchableOpacity
                 style={styles.importBanner}
@@ -468,66 +460,17 @@ export default function HomeScreen({ navigation }) {
                 <View style={styles.importTextBox}>
                   <Text style={styles.importTitle}>Import Recipe from URL</Text>
                   <Text style={styles.importSubtitle}>
-                    Paste any global link (Schema.org / JSON-LD) in any language
+                    Paste any recipe URL to save and cook it here
                   </Text>
                 </View>
                 <Ionicons name="chevron-forward" size={18} color="#2A9D8F" style={{ marginLeft: 6 }} />
               </TouchableOpacity>
 
-              {/* AI Sous-Chef Chat Banner */}
-              <TouchableOpacity
-                style={styles.chatBanner}
-                onPress={() => navigation.navigate('Chat')}
-                activeOpacity={0.85}
-              >
-                <View style={styles.chatIconBox}>
-                  <MaterialCommunityIcons name="chef-hat" size={24} color="#E76F51" />
-                </View>
-                <View style={styles.chatTextBox}>
-                  <Text style={styles.chatTitle}>Ask AI Sous-Chef Remy</Text>
-                  <Text style={styles.chatSubtitle}>
-                    Instant meal planning, custom recipes & culinary tips via Gemini 2.5 Flash
-                  </Text>
-                </View>
-                <Ionicons name="chevron-forward" size={18} color="#E76F51" style={{ marginLeft: 6 }} />
-              </TouchableOpacity>
-
-              {/* Category Pills */}
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.categoryScroll}
-              >
-                {CATEGORIES.map((cat) => {
-                  const isSelected = selectedCategory === cat;
-                  return (
-                    <TouchableOpacity
-                      key={cat}
-                      style={[
-                        styles.categoryPill,
-                        isSelected && styles.categoryPillActive,
-                      ]}
-                      onPress={() => setSelectedCategory(cat)}
-                      activeOpacity={0.7}
-                    >
-                      <Text
-                        style={[
-                          styles.categoryText,
-                          isSelected && styles.categoryTextActive,
-                        ]}
-                      >
-                        {cat}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </ScrollView>
-
-              {/* Multi-Dimensional Tag Filter Bar (Dietary & Equipment) */}
+              {/* Dietary Filter Row */}
               <View style={styles.filterBarHeader}>
                 <View style={styles.filterBarTitleRow}>
-                  <Ionicons name="funnel-outline" size={13} color="#8A857D" style={{ marginRight: 4 }} />
-                  <Text style={styles.filterBarTitle}>Diet & Equipment</Text>
+                  <Ionicons name="leaf-outline" size={13} color="#2A9D8F" style={{ marginRight: 4 }} />
+                  <Text style={styles.filterBarTitle}>Dietary</Text>
                   {selectedTags.length > 0 && (
                     <View style={styles.activeTagBadge}>
                       <Text style={styles.activeTagBadgeText}>{selectedTags.length} active</Text>
@@ -552,10 +495,9 @@ export default function HomeScreen({ navigation }) {
                 showsHorizontalScrollIndicator={false}
                 contentContainerStyle={styles.filterChipScroll}
               >
-                {FILTER_TAGS.map((tag) => {
+                {FILTER_TAGS.filter((t) => t.type === 'dietary').map((tag) => {
                   const isSelected = selectedTags.includes(tag.id);
-                  const isEquipment = tag.type === 'equipment';
-                  const activeColor = isEquipment ? '#BF360C' : '#1B5E20';
+                  const activeColor = '#1B5E20';
                   const inactiveColor = '#7A7267';
 
                   return (
@@ -563,7 +505,7 @@ export default function HomeScreen({ navigation }) {
                       key={tag.id}
                       style={[
                         styles.filterChip,
-                        isSelected && (isEquipment ? styles.filterChipActiveEquipment : styles.filterChipActiveDietary),
+                        isSelected && styles.filterChipActiveDietary,
                       ]}
                       onPress={() => toggleTagFilter(tag.id)}
                       activeOpacity={0.75}
@@ -586,7 +528,71 @@ export default function HomeScreen({ navigation }) {
                       <Text
                         style={[
                           styles.filterChipText,
-                          isSelected && (isEquipment ? styles.filterChipTextActiveEquipment : styles.filterChipTextActiveDietary),
+                          isSelected && styles.filterChipTextActiveDietary,
+                        ]}
+                      >
+                        {tag.label}
+                      </Text>
+                      {isSelected && (
+                        <Ionicons
+                          name="checkmark"
+                          size={12}
+                          color={activeColor}
+                          style={{ marginLeft: 3 }}
+                        />
+                      )}
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+
+              {/* Equipment Filter Row */}
+              <View style={[styles.filterBarHeader, { marginTop: 4 }]}>
+                <View style={styles.filterBarTitleRow}>
+                  <MaterialCommunityIcons name="pot-steam-outline" size={14} color="#BF360C" style={{ marginRight: 4 }} />
+                  <Text style={styles.filterBarTitle}>Equipment</Text>
+                </View>
+              </View>
+
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.filterChipScroll}
+              >
+                {FILTER_TAGS.filter((t) => t.type === 'equipment').map((tag) => {
+                  const isSelected = selectedTags.includes(tag.id);
+                  const activeColor = '#BF360C';
+                  const inactiveColor = '#7A7267';
+
+                  return (
+                    <TouchableOpacity
+                      key={tag.id}
+                      style={[
+                        styles.filterChip,
+                        isSelected && styles.filterChipActiveEquipment,
+                      ]}
+                      onPress={() => toggleTagFilter(tag.id)}
+                      activeOpacity={0.75}
+                    >
+                      {tag.iconType === 'mci' ? (
+                        <MaterialCommunityIcons
+                          name={tag.icon}
+                          size={13}
+                          color={isSelected ? activeColor : inactiveColor}
+                          style={{ marginRight: 4 }}
+                        />
+                      ) : (
+                        <Ionicons
+                          name={tag.icon}
+                          size={13}
+                          color={isSelected ? activeColor : inactiveColor}
+                          style={{ marginRight: 4 }}
+                        />
+                      )}
+                      <Text
+                        style={[
+                          styles.filterChipText,
+                          isSelected && styles.filterChipTextActiveEquipment,
                         ]}
                       >
                         {tag.label}
@@ -636,9 +642,6 @@ export default function HomeScreen({ navigation }) {
                     </View>
                   )}
                 </TouchableOpacity>
-                <Text style={styles.loadMoreSubtext}>
-                  TheMealDB API ile yeni dünya mutfağı tarifleri eklenir ({recipes.length} tarif)
-                </Text>
               </View>
             ) : (
               <View style={{ height: 20 }} />
@@ -696,7 +699,7 @@ export default function HomeScreen({ navigation }) {
               </View>
 
               <Text style={styles.modalSubtitle}>
-                Paste any recipe link from BBC Good Food, Allrecipes, Nefis Yemek Tarifleri, Serious Eats, or global food blogs.
+                Paste any recipe link — we'll translate and format it for you.
               </Text>
 
               {/* URL Input Box */}
@@ -1160,6 +1163,21 @@ const styles = StyleSheet.create({
     color: '#FFF',
     fontSize: 11,
     fontWeight: '700',
+  },
+  cardDeleteBtn: {
+    position: 'absolute',
+    top: 12,
+    right: 54,
+    backgroundColor: 'rgba(255, 255, 255, 0.92)',
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+    elevation: 2,
+    shadowColor: '#000',
+    shadowOpacity: 0.12,
+    shadowRadius: 4,
   },
   cardHeartBtn: {
     position: 'absolute',

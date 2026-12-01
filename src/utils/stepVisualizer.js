@@ -3,63 +3,63 @@
 
 const STAGE_KEYWORDS = [
   {
-    regex: /(?:mix|blend|whisk|beat|yolk|egg|sugar|flour|combine|stir|bowl|bain-marie)/i,
+    regex: /(?:mix|blend|whisk|beat|yolk|egg|sugar|flour|combine|stir|bowl|bain-marie|karıştır|çırp|yumurta|şeker|un|kase|harç)/i,
     stage: 'Prep & Whisking',
     icon: '🥣',
     image: 'https://images.unsplash.com/photo-1556911073-38141963c9e0?w=800&q=80',
     tip: 'Ensure mixing bowls and whisks are dry and room temperature for best consistency.',
   },
   {
-    regex: /(?:knead|dough|roll|rolling pin|sheet|phyllo|filo|ball|balls|stretch)/i,
+    regex: /(?:knead|dough|roll|rolling pin|sheet|phyllo|filo|ball|balls|stretch|yoğur|hamur|yufka|merdane|aç|beze|kadayıf)/i,
     stage: 'Kneading & Rolling Dough',
     icon: '🍞',
     image: 'https://images.unsplash.com/photo-1509440159596-0249088772ff?w=800&q=80',
     tip: 'Dust surface lightly with starch or flour so the dough does not stick or tear.',
   },
   {
-    regex: /(?:chop|slice|cut|julienne|dice|shred|knife|strips)/i,
+    regex: /(?:chop|slice|cut|julienne|dice|shred|knife|strips|doğra|dilimle|kes|küp|ince|bıçak|rendele)/i,
     stage: 'Chopping & Slicing',
     icon: '🔪',
     image: 'https://images.unsplash.com/photo-1540420773420-3366772f4999?w=800&q=80',
     tip: 'Use a steady cutting board and keep slices uniform for even cooking.',
   },
   {
-    regex: /(?:boil|blanch|simmer|pot|noodles|water|pasta|drain)/i,
+    regex: /(?:boil|blanch|simmer|pot|noodles|water|pasta|drain|haşla|kaynat|tencere|su|süz|makarna|mantı)/i,
     stage: 'Boiling & Blanching',
     icon: '🍲',
     image: 'https://images.unsplash.com/photo-1547592180-85f173990554?w=800&q=80',
     tip: 'Use generously salted boiling water to season noodles or vegetables from the inside out.',
   },
   {
-    regex: /(?:fry|sauté|saute|skillet|pan|sear|wok|brown|oil|butter|meat|beef|chicken)/i,
+    regex: /(?:fry|sauté|saute|skillet|pan|sear|wok|brown|oil|butter|meat|beef|chicken|kavur|kızart|sotele|tava|tereyağ|sıvı yağ|kıyma|et|tavuk|ocak)/i,
     stage: 'Sautéing & Searing',
     icon: '🍳',
     image: 'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?w=800&q=80',
     tip: 'Keep the pan hot and avoid overcrowding so ingredients sear instead of steaming.',
   },
   {
-    regex: /(?:bake|oven|tray|golden|preheat|roast|180°C|350°F)/i,
+    regex: /(?:bake|oven|tray|golden|preheat|roast|180°C|350°F|fırın|tepsi|pişir|kızarana|derece|borcam)/i,
     stage: 'Oven Baking & Roasting',
     icon: '♨️',
     image: 'https://images.unsplash.com/photo-1519869325930-281384150729?w=800&q=80',
     tip: 'Rotate your baking tray halfway through for an even, golden-brown crust.',
   },
   {
-    regex: /(?:syrup|sugar and water|pour|glaze|drench|soak)/i,
+    regex: /(?:syrup|sugar and water|pour|glaze|drench|soak|şerbet|dök|sos|üzerine gezdir|ıslat)/i,
     stage: 'Syrup Infusion & Glazing',
     icon: '🍯',
     image: 'https://images.unsplash.com/photo-1589301760014-d929f3979dbc?w=800&q=80',
     tip: 'Pour hot syrup over cooled pastry (or cool syrup over hot pastry) to keep it crispy.',
   },
   {
-    regex: /(?:chill|refrigerate|cool|rest|hours|firm)/i,
+    regex: /(?:chill|refrigerate|cool|rest|hours|firm|soğut|buzdolabı|dinlendir|oda sıcaklığı|beklet)/i,
     stage: 'Chilling & Setting',
     icon: '⏳',
     image: 'https://images.unsplash.com/photo-1571877227200-a0d98ea607e9?w=800&q=80',
     tip: 'Patience is key: chilling allows delicate dessert layers and spices to set firmly.',
   },
   {
-    regex: /(?:garnish|serve|plate|cocoa|sesame|warm|enjoy|dish)/i,
+    regex: /(?:garnish|serve|plate|cocoa|sesame|warm|enjoy|dish|servis|süsle|tabak|afiyet|fıstık|sıcak)/i,
     stage: 'Plating & Garnishing',
     icon: '🍽️',
     image: 'https://images.unsplash.com/photo-1504674900247-0877df9cc836?w=800&q=80',
@@ -110,7 +110,7 @@ const RECIPE_CUSTOM_STEP_IMAGES = {
   ],
 };
 
-export function getStepVisual(recipeId, stepIndex, stepText = '') {
+export function getStepVisual(recipeId, stepIndex, stepText = '', recipeImage = null) {
   // 1. Check custom recipe images
   const recipeImages = RECIPE_CUSTOM_STEP_IMAGES[recipeId];
   const customImg = recipeImages && recipeImages[stepIndex] ? recipeImages[stepIndex] : null;
@@ -118,20 +118,21 @@ export function getStepVisual(recipeId, stepIndex, stepText = '') {
   // 2. Keyword detection for stage, icon, and tip
   for (const item of STAGE_KEYWORDS) {
     if (item.regex.test(stepText)) {
+      const useRecipePhoto = item.stage === 'Plating & Garnishing' && recipeImage;
       return {
         stage: item.stage,
         icon: item.icon,
-        image: customImg || item.image,
+        image: customImg || (useRecipePhoto ? recipeImage : item.image),
         tip: item.tip,
       };
     }
   }
 
-  // Fallback defaults
+  // Fallback defaults (prefer the recipe's own photo if available)
   return {
     stage: `Preparation Step ${stepIndex + 1}`,
     icon: '👨‍🍳',
-    image: customImg || 'https://images.unsplash.com/photo-1556911073-38141963c9e0?w=800&q=80',
+    image: customImg || recipeImage || 'https://images.unsplash.com/photo-1556911073-38141963c9e0?w=800&q=80',
     tip: 'Follow the recipe timing carefully and keep ingredients organized.',
   };
 }

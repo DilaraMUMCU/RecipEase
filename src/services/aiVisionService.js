@@ -1,6 +1,14 @@
-// AI Vision Ingredient Detection Service for RecipEase
-// Powered by Google Gemini 2.5 Flash Vision (via EXPO_PUBLIC_GEMINI_API_KEY)
-// with robust local heuristic fallback for seamless offline functionality.
+// AI Vision Ingredient Detection & Recipe Generation Service for RecipEase
+// Powered by Google Gemini Flash Vision (via EXPO_PUBLIC_GEMINI_API_KEY)
+import { normalizeChefRecipe, resolveRecipeImageAsync } from './aiChatService.js';
+
+const GEMINI_VISION_MODELS = [
+  'gemini-3.5-flash-lite',
+  'gemini-flash-lite-latest',
+  'gemini-3.1-flash-lite',
+  'gemini-flash-latest',
+  'gemini-3.8-flash',
+];
 
 // Known ingredient vocabulary aligned with RecipEase recipes
 export const PANTRY_VOCABULARY = [
@@ -94,93 +102,129 @@ function analyzeVisualFeatures(uri, base64) {
 
 /**
  * Main AI Vision Ingredient Detection Entry Point
- * Uses Gemini 2.5 Flash Vision when an API key and base64 image are available,
- * with deterministic heuristic fallback when offline.
+ * Uses Gemini Flash Multimodal Vision when an API key and image are available.
+ * Automatically extracts base64 and mime_type from data URIs (Web webcam & gallery support).
  *
  * @param {Object} options - { uri, base64, apiKey }
- * @returns {Promise<{ ingredients: string[], confidenceScores: Object, summary: string, rawDetections?: Array }>}
+ * @returns {Promise<{ ingredients: string[], confidenceScores: Object, summary: string, rawDetections?: Array, isLiveAi?: boolean }>}
  */
 export async function detectIngredientsFromImage({ uri, base64 = null, apiKey = null }) {
-  const activeKey = apiKey || process.env.EXPO_PUBLIC_GEMINI_API_KEY;
+  const activeKey = (apiKey || process.env.EXPO_PUBLIC_GEMINI_API_KEY || '').trim();
 
-  // Clean base64 string if it contains data URI prefix
+  // Extract base64 and mime_type from either explicit base64 or a data:image URI
   let cleanBase64 = base64;
+  let mimeType = 'image/jpeg';
+
+  if (!cleanBase64 && typeof uri === 'string' && uri.startsWith('data:image')) {
+    cleanBase64 = uri;
+  }
+
   if (cleanBase64 && cleanBase64.includes('base64,')) {
+    const mimeMatch = cleanBase64.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,/);
+    if (mimeMatch && mimeMatch[1]) {
+      mimeType = mimeMatch[1];
+    }
     cleanBase64 = cleanBase64.split('base64,')[1];
   }
 
-  // 1. Try real Gemini 2.5 Flash Multimodal Vision
-  if (activeKey && activeKey.trim() !== '' && activeKey !== 'YOUR_GEMINI_API_KEY' && cleanBase64) {
-    try {
-      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(
-        activeKey.trim()
+  // 1. Live Gemini Multimodal Vision API
+  if (activeKey && activeKey !== 'YOUR_GEMINI_API_KEY' && cleanBase64) {
+    const requestBody = {
+      contents: [
+        {
+          parts: [
+            {
+              text: 'Analyze this kitchen/fridge/pantry photo carefully. Identify EVERY individual food ingredient, vegetable, fruit, protein, dairy item, grain, or spice visible. Return ONLY a valid JSON array of objects with "name" (clear English ingredient name so it matches recipe databases, e.g. "Tomatoes", "Eggs", "Onion", "Cheese") and "estimated_amount" (e.g. "3 pcs", "200g"). Example: [{"name": "Tomatoes", "estimated_amount": "3 pcs"}, {"name": "Eggs", "estimated_amount": "4 pcs"}]. Do not output markdown fences or extra text.',
+            },
+            {
+              inline_data: {
+                mime_type: mimeType,
+                data: cleanBase64,
+              },
+            },
+          ],
+        },
+      ],
+      generationConfig: {
+        response_mime_type: 'application/json',
+        temperature: 0.2,
+        maxOutputTokens: 1024,
+      },
+    };
+
+    let lastErr = '';
+    for (const model of GEMINI_VISION_MODELS) {
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
+        activeKey
       )}`;
 
-      const requestBody = {
-        contents: [
-          {
-            parts: [
-              {
-                text: 'Analyze this kitchen/pantry photo. Identify all individual raw food ingredients, vegetables, proteins, dairy, and spices visible. Return ONLY a valid JSON array of objects with "name" and "estimated_amount", e.g. [{"name": "Tomatoes", "estimated_amount": "3 pcs"}, {"name": "Eggs", "estimated_amount": "4 pcs"}]. Do not output markdown code fences or any other text.',
-              },
-              {
-                inline_data: {
-                  mime_type: 'image/jpeg',
-                  data: cleanBase64,
-                },
-              },
-            ],
-          },
-        ],
-        generationConfig: {
-          response_mime_type: 'application/json',
-          temperature: 0.2,
-          maxOutputTokens: 1024,
-        },
-      };
-
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 12000);
+      const timeoutId = setTimeout(() => controller.abort(), 20000);
 
-      const response = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(requestBody),
-        signal: controller.signal,
-      });
+      try {
+        const response = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(requestBody),
+          signal: controller.signal,
+        });
 
-      clearTimeout(timeoutId);
+        clearTimeout(timeoutId);
 
-      if (response.ok) {
-        const data = await response.json();
-        const jsonText = data.candidates?.[0]?.content?.parts?.[0]?.text;
-        if (jsonText) {
-          const parsed = JSON.parse(jsonText);
-          if (Array.isArray(parsed) && parsed.length > 0) {
-            const detectedNames = parsed.map((item) => item.name || String(item));
-            const confidenceScores = {};
-            detectedNames.forEach((name, idx) => {
-              confidenceScores[name] = Math.max(88, 98 - idx * 2);
-            });
+        if (response.ok) {
+          const data = await response.json();
+          const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
+          const cleanedJson = rawText.replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/i, '').trim();
 
-            return {
-              ingredients: detectedNames,
-              confidenceScores,
-              summary: `Gemini Vision identified ${detectedNames.length} ingredients: ${detectedNames.slice(0, 4).join(', ')}${
-                detectedNames.length > 4 ? ' and more.' : '.'
-              }`,
-              rawDetections: parsed,
-            };
+          if (cleanedJson) {
+            const parsed = JSON.parse(cleanedJson);
+            if (Array.isArray(parsed) && parsed.length > 0) {
+              const detectedNames = Array.from(
+                new Set(
+                  parsed
+                    .map((item) => (typeof item === 'string' ? item : item?.name || '').trim())
+                    .filter(Boolean)
+                )
+              );
+
+              if (detectedNames.length > 0) {
+                const confidenceScores = {};
+                detectedNames.forEach((name, idx) => {
+                  confidenceScores[name] = Math.max(88, 98 - idx * 2);
+                });
+
+                return {
+                  ingredients: detectedNames,
+                  confidenceScores,
+                  summary: `Gemini AI Vision detected ${detectedNames.length} ingredients: ${detectedNames
+                    .slice(0, 5)
+                    .join(', ')}${detectedNames.length > 5 ? ' and more.' : '.'}`,
+                  rawDetections: parsed,
+                  isLiveAi: true,
+                };
+              }
+            }
+          }
+        } else {
+          const errBody = await response.text();
+          lastErr = `Gemini Vision [${response.status}]: ${errBody.slice(0, 180)}`;
+          if (response.status !== 404 && response.status !== 503) {
+            break;
           }
         }
+      } catch (err) {
+        clearTimeout(timeoutId);
+        lastErr = err.message;
       }
-    } catch (err) {
-      console.warn('Gemini 2.5 Flash Vision request failed, falling back to heuristic:', err.message);
+    }
+
+    if (lastErr) {
+      console.warn('Gemini Vision request issue:', lastErr);
     }
   }
 
-  // 2. Intelligent Heuristic Fallback
-  await new Promise((resolve) => setTimeout(resolve, 1000));
+  // 2. Offline / Demo Fallback when no base64 or offline
+  await new Promise((resolve) => setTimeout(resolve, 600));
 
   try {
     const detectedNames = analyzeVisualFeatures(uri, cleanBase64);
@@ -191,7 +235,7 @@ export async function detectIngredientsFromImage({ uri, base64 = null, apiKey = 
       confidenceScores[name] = Math.max(86, Math.min(99, baseConfidence + variation));
     });
 
-    const summary = `Detected ${detectedNames.length} fresh pantry ingredients: ${detectedNames.slice(0, 4).join(', ')}${
+    const summary = `Detected ${detectedNames.length} pantry ingredients: ${detectedNames.slice(0, 4).join(', ')}${
       detectedNames.length > 4 ? ' and more.' : '.'
     }`;
 
@@ -199,6 +243,7 @@ export async function detectIngredientsFromImage({ uri, base64 = null, apiKey = 
       ingredients: detectedNames,
       confidenceScores,
       summary,
+      isLiveAi: false,
     };
   } catch (error) {
     console.warn('AI Vision Detection fallback error:', error);
@@ -209,6 +254,165 @@ export async function detectIngredientsFromImage({ uri, base64 = null, apiKey = 
       ingredients: fallbackItems,
       confidenceScores: scores,
       summary: 'Detected 5 basic pantry items.',
+      isLiveAi: false,
     };
   }
+}
+
+/**
+ * Generates bespoke interactive recipes from scanned/selected pantry ingredients
+ * using live Gemini Flash JSON mode + real internet dish photos.
+ */
+export async function generateAiRecipesFromIngredients({
+  ingredients = [],
+  userProfile = {},
+  measurementSystem = 'Metric',
+  dietaryPreferences = [],
+  apiKey = null,
+}) {
+  if (!ingredients || ingredients.length === 0) {
+    throw new Error('Please detect or add at least one ingredient first.');
+  }
+
+  const activeKey = (apiKey || process.env.EXPO_PUBLIC_GEMINI_API_KEY || '').trim();
+  if (!activeKey || activeKey === 'YOUR_GEMINI_API_KEY') {
+    throw new Error('Gemini API key is not configured. Please set EXPO_PUBLIC_GEMINI_API_KEY in your .env file.');
+  }
+
+  const ingredientList = ingredients.join(', ');
+  const dietaryStr = dietaryPreferences.length > 0 ? dietaryPreferences.join(', ') : 'None';
+  const lang = userProfile?.language || 'English';
+
+  const requestBody = {
+    contents: [
+      {
+        role: 'user',
+        parts: [
+          {
+            text: `You are Chef Remy, an expert multilingual chef.
+The user scanned their kitchen and has these ingredients: ${ingredientList}.
+Preferences: Language=${lang}, Units=${measurementSystem}, Dietary=[${dietaryStr}].
+
+Create 2 delicious, practical, zero-waste recipes primarily using these ingredients (basic staples like salt, pepper, water, oil are allowed).
+Return ONLY a valid JSON object matching this exact schema:
+{
+  "summary": "Short 1-2 sentence chef note about these ingredients",
+  "recipes": [
+    {
+      "title": "Dish Title",
+      "imageSearchQuery": "Concise 2-3 word English dish name for photo lookup (e.g. Ratatouille, Imam Bayildi)",
+      "description": "Appetizing 1-2 sentence description",
+      "category": "Main Dish | Turkish | Asian | Dessert | Vegetarian",
+      "cuisine": "Mediterranean | Turkish | Italian | Asian | International",
+      "prepTime": "15 min",
+      "cookTime": "25 min",
+      "totalTime": "40 min",
+      "servings": 4,
+      "calories": 360,
+      "tags": { "dietary": ["Halal"], "equipment": ["One-Pot", "No-Oven"] },
+      "ingredients": [{ "name": "Ingredient", "amount": 200, "unit": "g", "substitute": "Alternative" }],
+      "steps": ["Step 1...", "Step 2..."],
+      "nutrition_per_serving": { "calories": 360, "protein": "12g", "carbs": "30g", "fat": "18g" }
+    }
+  ]
+}`,
+          },
+        ],
+      },
+    ],
+    generationConfig: {
+      response_mime_type: 'application/json',
+      temperature: 0.6,
+      maxOutputTokens: 4096,
+    },
+  };
+
+  let response = null;
+  let lastErrorMsg = '';
+
+  for (const model of GEMINI_VISION_MODELS) {
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
+      activeKey
+    )}`;
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 18000);
+
+    try {
+      response = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(requestBody),
+        signal: controller.signal,
+      });
+    } catch (err) {
+      clearTimeout(timeoutId);
+      if (err.name === 'AbortError') {
+        lastErrorMsg = `Model ${model} timed out.`;
+        continue;
+      }
+      throw new Error(`Network error: ${err.message}`);
+    } finally {
+      clearTimeout(timeoutId);
+    }
+
+    if (response.ok) break;
+
+    const errBody = await response.text();
+    lastErrorMsg = `Gemini API Error [${response.status}]: ${errBody.slice(0, 200)}`;
+    if (response.status !== 404 && response.status !== 503) {
+      throw new Error(lastErrorMsg);
+    }
+  }
+
+  if (!response || !response.ok) {
+    throw new Error(lastErrorMsg || 'Could not generate AI recipes right now.');
+  }
+
+  const data = await response.json();
+  const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
+  const cleanedJson = rawText.replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/i, '').trim();
+  const parsed = JSON.parse(cleanedJson);
+
+  const rawList = Array.isArray(parsed) ? parsed : Array.isArray(parsed.recipes) ? parsed.recipes : [];
+  const normalizedList = rawList.map((r) => normalizeChefRecipe(r));
+
+  // Fetch real dish-specific internet photos in parallel
+  const withPhotos = await Promise.all(
+    normalizedList.map(async (recipe) => {
+      const dynamicImg = await resolveRecipeImageAsync(recipe);
+      return dynamicImg ? { ...recipe, image: dynamicImg } : recipe;
+    })
+  );
+
+  // Compute matchRate against the user's detected ingredients
+  const normalizedSelected = ingredients.map((i) => i.toLowerCase().trim());
+  const enriched = withPhotos.map((recipe) => {
+    const ingNames = (recipe.ingredients || []).map((i) => (typeof i === 'string' ? i : i.name || ''));
+    const matched = [];
+    const missing = [];
+    for (const name of ingNames) {
+      const lower = name.toLowerCase();
+      const isMatch = normalizedSelected.some((sel) => lower.includes(sel) || sel.includes(lower));
+      if (isMatch) matched.push(name);
+      else missing.push(name);
+    }
+    const matchRate =
+      ingNames.length > 0
+        ? Math.min(100, Math.max(60, Math.round((matched.length / ingNames.length) * 100)))
+        : 90;
+
+    return {
+      ...recipe,
+      isAiGenerated: true,
+      matchRate,
+      matchedCount: matched.length,
+      matchedIngredients: matched,
+      missingIngredients: missing,
+    };
+  });
+
+  return {
+    summary: parsed.summary || `Chef Remy created ${enriched.length} custom recipes for your scanned ingredients.`,
+    recipes: enriched,
+  };
 }

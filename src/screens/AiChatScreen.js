@@ -22,6 +22,46 @@ import {
   CHEF_QUICK_PROMPTS,
   sendSousChefMessageAsync,
 } from '../services/aiChatService';
+import {
+  getAllChatSessionsAsync,
+  saveChatSessionAsync,
+  deleteChatSessionAsync,
+} from '../database/recipeDb';
+
+function createWelcomeMessage() {
+  return {
+    id: `welcome-${Date.now()}`,
+    sender: 'chef',
+    timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+    text: 'Bonjour! I am Chef Remy, your personal AI Sous-Chef.\n\nI can help you create mouthwatering recipes from whatever is in your fridge, plan custom meals, or share professional chef techniques.\n\nTry tapping one of the suggestions below or ask me anything!',
+    recipes: [],
+  };
+}
+
+function buildSessionTitle(msgs = []) {
+  const firstUser = msgs.find((m) => m.sender === 'user' && m.text?.trim());
+  if (!firstUser) return 'New Chat';
+  const clean = firstUser.text.trim().replace(/\s+/g, ' ');
+  return clean.length > 42 ? `${clean.slice(0, 42)}...` : clean;
+}
+
+function formatSessionDate(ts) {
+  if (!ts) return '';
+  try {
+    const d = new Date(ts);
+    const today = new Date();
+    const isSameDay =
+      d.getDate() === today.getDate() &&
+      d.getMonth() === today.getMonth() &&
+      d.getFullYear() === today.getFullYear();
+    if (isSameDay) {
+      return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    }
+    return d.toLocaleDateString([], { month: 'short', day: 'numeric' });
+  } catch (_) {
+    return '';
+  }
+}
 
 export default function AiChatScreen({ navigation }) {
   const {
@@ -32,31 +72,32 @@ export default function AiChatScreen({ navigation }) {
     allRecipes = [],
   } = useRecipes();
 
-  // API Key management state (reads from EXPO_PUBLIC_GEMINI_API_KEY with in-app override)
-  const [customApiKey, setCustomApiKey] = useState('');
-  const [showKeyModal, setShowKeyModal] = useState(false);
-  const [tempKeyInput, setTempKeyInput] = useState('');
-
-  const activeApiKey = (customApiKey || process.env.EXPO_PUBLIC_GEMINI_API_KEY || '').trim();
-  const isKeyConfigured = !!activeApiKey && activeApiKey !== 'YOUR_GEMINI_API_KEY';
-
-  // Initial welcome message from Chef Remy
-  const initialWelcome = {
-    id: 'welcome-msg-1',
-    sender: 'chef',
-    timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-    text: `Bonjour! I am **Chef Remy**, your personal AI Sous-Chef.\n\nI can help you create mouthwatering recipes from whatever is in your fridge, plan custom meals tailored to your **${
-      dietaryPreferences.join(', ') || 'dietary'
-    }** lifestyle in **${measurementSystem}** units, or share professional chef techniques.\n\nTry tapping one of the quick suggestions below or ask me anything!`,
-    recipes: [],
-  };
-
-  const [messages, setMessages] = useState([initialWelcome]);
+  const [sessions, setSessions] = useState([]);
+  const [activeSessionId, setActiveSessionId] = useState(`chat-${Date.now()}`);
+  const [messages, setMessages] = useState([createWelcomeMessage()]);
   const [inputText, setInputText] = useState('');
   const [isThinking, setIsThinking] = useState(false);
   const [savedRecipeIds, setSavedRecipeIds] = useState(new Set());
+  const [showHistoryModal, setShowHistoryModal] = useState(false);
 
   const flatListRef = useRef(null);
+
+  // Load persisted chat sessions on mount
+  useEffect(() => {
+    let mounted = true;
+    (async () => {
+      const saved = await getAllChatSessionsAsync();
+      if (!mounted) return;
+      setSessions(saved);
+      if (saved.length > 0 && Array.isArray(saved[0].messages) && saved[0].messages.length > 0) {
+        setActiveSessionId(saved[0].id);
+        setMessages(saved[0].messages);
+      }
+    })();
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   // Auto-scroll to bottom when new messages arrive
   useEffect(() => {
@@ -66,6 +107,25 @@ export default function AiChatScreen({ navigation }) {
       }, 150);
     }
   }, [messages, isThinking]);
+
+  // Persist current chat session whenever user exchanges messages
+  const persistSession = async (sessionId, updatedMessages) => {
+    const hasUserTurn = updatedMessages.some((m) => m.sender === 'user');
+    if (!hasUserTurn) return;
+
+    const sessionObj = {
+      id: sessionId,
+      title: buildSessionTitle(updatedMessages),
+      messages: updatedMessages,
+      updatedAt: Date.now(),
+    };
+
+    await saveChatSessionAsync(sessionObj);
+    setSessions((prev) => {
+      const others = prev.filter((s) => s.id !== sessionId);
+      return [sessionObj, ...others];
+    });
+  };
 
   // Check if a recipe is already stored in user's saved SQLite recipes
   const isRecipeSaved = (recipeId) => {
@@ -78,6 +138,7 @@ export default function AiChatScreen({ navigation }) {
     const prompt = (textToSend || inputText).trim();
     if (!prompt || isThinking) return;
 
+    const currentSessionId = activeSessionId;
     const userMsg = {
       id: `user-${Date.now()}`,
       sender: 'user',
@@ -90,6 +151,7 @@ export default function AiChatScreen({ navigation }) {
     setMessages(nextMessages);
     setInputText('');
     setIsThinking(true);
+    persistSession(currentSessionId, nextMessages);
 
     try {
       const response = await sendSousChefMessageAsync({
@@ -97,7 +159,6 @@ export default function AiChatScreen({ navigation }) {
         userProfile,
         measurementSystem,
         dietaryPreferences,
-        apiKey: activeApiKey || null,
       });
 
       const chefMsg = {
@@ -108,7 +169,9 @@ export default function AiChatScreen({ navigation }) {
         recipes: response.recipes || [],
       };
 
-      setMessages((prev) => [...prev, chefMsg]);
+      const finalMessages = [...nextMessages, chefMsg];
+      setMessages(finalMessages);
+      await persistSession(currentSessionId, finalMessages);
     } catch (err) {
       const errorDetails = err?.message || 'Failed to communicate with Gemini.';
       console.warn('Gemini Sous-Chef error:', errorDetails);
@@ -122,7 +185,8 @@ export default function AiChatScreen({ navigation }) {
         recipes: [],
       };
 
-      setMessages((prev) => [...prev, errorMsg]);
+      const withError = [...nextMessages, errorMsg];
+      setMessages(withError);
       Alert.alert('Gemini API Error', errorDetails);
     } finally {
       setIsThinking(false);
@@ -148,22 +212,41 @@ export default function AiChatScreen({ navigation }) {
     navigation.navigate('RecipeDetail', { recipe });
   };
 
-  const handleClearChat = () => {
-    Alert.alert(
-      'Clear Conversation',
-      'Are you sure you want to start a fresh chat with Chef Remy?',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Clear',
-          style: 'destructive',
-          onPress: () => {
-            setMessages([initialWelcome]);
-            setSavedRecipeIds(new Set());
-          },
-        },
-      ]
+  const handleNewChat = () => {
+    if (isThinking) return;
+    const newId = `chat-${Date.now()}`;
+    setActiveSessionId(newId);
+    setMessages([createWelcomeMessage()]);
+    setInputText('');
+    setShowHistoryModal(false);
+  };
+
+  const handleSelectSession = (session) => {
+    if (!session || isThinking) return;
+    setActiveSessionId(session.id);
+    setMessages(
+      Array.isArray(session.messages) && session.messages.length > 0
+        ? session.messages
+        : [createWelcomeMessage()]
     );
+    setShowHistoryModal(false);
+  };
+
+  const handleDeleteSession = async (sessionId) => {
+    await deleteChatSessionAsync(sessionId);
+    setSessions((prev) => {
+      const remaining = prev.filter((s) => s.id !== sessionId);
+      if (sessionId === activeSessionId) {
+        if (remaining.length > 0) {
+          setActiveSessionId(remaining[0].id);
+          setMessages(remaining[0].messages || [createWelcomeMessage()]);
+        } else {
+          setActiveSessionId(`chat-${Date.now()}`);
+          setMessages([createWelcomeMessage()]);
+        }
+      }
+      return remaining;
+    });
   };
 
   const renderRecipeCard = (recipe) => {
@@ -174,7 +257,11 @@ export default function AiChatScreen({ navigation }) {
     return (
       <View key={recipe.id} style={styles.recipeCard}>
         {recipe.image ? (
-          <View style={styles.imageContainer}>
+          <TouchableOpacity
+            style={styles.imageContainer}
+            onPress={() => handleStartCooking(recipe)}
+            activeOpacity={0.9}
+          >
             <Image source={{ uri: recipe.image }} style={styles.recipeImage} resizeMode="cover" />
             <View style={styles.categoryBadge}>
               <Text style={styles.categoryBadgeText}>{recipe.category || 'Special'}</Text>
@@ -183,11 +270,13 @@ export default function AiChatScreen({ navigation }) {
               <Ionicons name="time-outline" size={11} color="#FFFFFF" style={{ marginRight: 3 }} />
               <Text style={styles.timeBadgeText}>{recipe.totalTime || recipe.cookTime || '25 min'}</Text>
             </View>
-          </View>
+          </TouchableOpacity>
         ) : null}
 
         <View style={styles.recipeContent}>
-          <Text style={styles.recipeTitle}>{recipe.title}</Text>
+          <TouchableOpacity onPress={() => handleStartCooking(recipe)} activeOpacity={0.75}>
+            <Text style={styles.recipeTitle}>{recipe.title}</Text>
+          </TouchableOpacity>
           {recipe.description ? (
             <Text style={styles.recipeDesc} numberOfLines={3}>
               {recipe.description}
@@ -278,20 +367,6 @@ export default function AiChatScreen({ navigation }) {
 
             <Text style={styles.errorBodyText}>{item.text}</Text>
 
-            {(!isKeyConfigured || item.text.includes('API key') || item.text.includes('key is')) && (
-              <TouchableOpacity
-                style={styles.errorKeyActionBtn}
-                onPress={() => {
-                  setTempKeyInput(activeApiKey);
-                  setShowKeyModal(true);
-                }}
-                activeOpacity={0.8}
-              >
-                <Ionicons name="key-outline" size={13} color="#FFFFFF" style={{ marginRight: 4 }} />
-                <Text style={styles.errorKeyActionText}>Configure Gemini API Key</Text>
-              </TouchableOpacity>
-            )}
-
             <Text style={styles.timestampError}>{item.timestamp}</Text>
           </View>
         </View>
@@ -326,23 +401,6 @@ export default function AiChatScreen({ navigation }) {
     );
   };
 
-  const getChipIcon = (id) => {
-    switch (id) {
-      case 'pantry_cook':
-        return <MaterialCommunityIcons name="silverware-fork-knife" size={13} color="#E76F51" style={{ marginRight: 4 }} />;
-      case 'halal_dinner':
-        return <Ionicons name="moon-outline" size={13} color="#2A9D8F" style={{ marginRight: 4 }} />;
-      case 'no_oven_dessert':
-        return <Ionicons name="ice-cream-outline" size={13} color="#E07A5F" style={{ marginRight: 4 }} />;
-      case 'high_protein':
-        return <Ionicons name="barbell-outline" size={13} color="#457B9D" style={{ marginRight: 4 }} />;
-      case 'egg_substitute':
-        return <MaterialCommunityIcons name="egg-outline" size={13} color="#D4A373" style={{ marginRight: 4 }} />;
-      default:
-        return <Ionicons name="bulb-outline" size={13} color="#E76F51" style={{ marginRight: 4 }} />;
-    }
-  };
-
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
       <KeyboardAvoidingView
@@ -353,91 +411,57 @@ export default function AiChatScreen({ navigation }) {
         {/* Top Header */}
         <View style={styles.header}>
           <View style={styles.headerLeft}>
-            <View style={styles.headerAvatarContainer}>
-              <MaterialCommunityIcons name="chef-hat" size={22} color="#E76F51" />
-            </View>
-            <View>
-              <Text style={styles.headerTitle}>AI Sous-Chef Remy</Text>
-              <Text style={styles.headerSubtitle}>
-                Gemini 2.5 Flash • {dietaryPreferences[0] || 'Gourmet'} • {measurementSystem}
-              </Text>
-            </View>
-          </View>
-
-          <View style={styles.headerRight}>
             <TouchableOpacity
-              style={[styles.keyBadge, isKeyConfigured ? styles.keyBadgeReady : styles.keyBadgeMissing]}
-              onPress={() => {
-                setTempKeyInput(activeApiKey);
-                setShowKeyModal(true);
-              }}
+              style={styles.drawerMenuBtn}
+              onPress={() => setShowHistoryModal(true)}
               activeOpacity={0.7}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             >
-              <Ionicons
-                name={isKeyConfigured ? 'key' : 'key-outline'}
-                size={12}
-                color={isKeyConfigured ? '#2A9D8F' : '#E07A5F'}
-                style={{ marginRight: 4 }}
-              />
-              <Text style={[styles.keyBadgeText, isKeyConfigured ? styles.keyBadgeTextReady : styles.keyBadgeTextMissing]}>
-                {isKeyConfigured ? 'API Ready' : 'Set Key'}
-              </Text>
+              <Ionicons name="menu-outline" size={24} color="#2B2B2B" />
             </TouchableOpacity>
 
-            <TouchableOpacity style={styles.clearBtn} onPress={handleClearChat} activeOpacity={0.7}>
-              <Ionicons name="trash-outline" size={13} color="#7A7267" style={{ marginRight: 3 }} />
-              <Text style={styles.clearBtnText}>Clear</Text>
-            </TouchableOpacity>
+            <View style={styles.headerAvatarContainer}>
+              <MaterialCommunityIcons name="chef-hat" size={20} color="#E76F51" />
+            </View>
+            <Text style={styles.headerTitle}>AI Sous-Chef Remy</Text>
           </View>
+
+          <TouchableOpacity
+            style={styles.newChatIconBtn}
+            onPress={handleNewChat}
+            activeOpacity={0.8}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <Ionicons name="add" size={22} color="#FFFFFF" />
+          </TouchableOpacity>
         </View>
 
-        {/* Missing API Key Warning Banner */}
-        {!isKeyConfigured && (
-          <TouchableOpacity
-            style={styles.keyWarningBanner}
-            onPress={() => {
-              setTempKeyInput('');
-              setShowKeyModal(true);
-            }}
-            activeOpacity={0.8}
-          >
-            <Ionicons name="alert-circle-outline" size={15} color="#C53030" style={{ marginRight: 6 }} />
-            <Text style={styles.keyWarningText}>
-              Gemini API key missing. Tap here to enter key or set EXPO_PUBLIC_GEMINI_API_KEY in .env.
-            </Text>
-            <Ionicons name="chevron-forward" size={13} color="#C53030" />
-          </TouchableOpacity>
-        )}
-
-        {/* Quick Suggestion Chips */}
+        {/* Quick Suggestion Chips (Clean Text Only, No Emojis/Icons) */}
         <View style={styles.quickPromptsBar}>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.quickPromptsContent}>
-            {CHEF_QUICK_PROMPTS.map((chip) => {
-              // Strip leading emoji from label if present
-              const cleanLabel = chip.label.replace(/^[\p{Emoji}\s]+/u, '');
-              return (
-                <TouchableOpacity
-                  key={chip.id}
-                  style={styles.quickPromptChip}
-                  onPress={() => handleSendMessage(chip.prompt)}
-                  activeOpacity={0.75}
-                >
-                  {getChipIcon(chip.id)}
-                  <Text style={styles.quickPromptText}>{cleanLabel}</Text>
-                </TouchableOpacity>
-              );
-            })}
+            {CHEF_QUICK_PROMPTS.map((chip) => (
+              <TouchableOpacity
+                key={chip.id}
+                style={styles.quickPromptChip}
+                onPress={() => handleSendMessage(chip.prompt)}
+                activeOpacity={0.75}
+              >
+                <Text style={styles.quickPromptText}>{chip.label}</Text>
+              </TouchableOpacity>
+            ))}
           </ScrollView>
         </View>
 
         {/* Chat Messages List */}
         <FlatList
           ref={flatListRef}
+          style={styles.chatList}
           data={messages}
           keyExtractor={(item) => item.id}
           renderItem={renderMessageItem}
           contentContainerStyle={styles.messageList}
-          showsVerticalScrollIndicator={false}
+          showsVerticalScrollIndicator={true}
+          keyboardShouldPersistTaps="handled"
           ListFooterComponent={
             isThinking ? (
               <View style={styles.thinkingContainer}>
@@ -474,74 +498,103 @@ export default function AiChatScreen({ navigation }) {
           </TouchableOpacity>
         </View>
 
-        {/* API Key Configuration Modal */}
+        {/* Side Drawer: Saved Chat History */}
         <Modal
-          visible={showKeyModal}
+          visible={showHistoryModal}
           transparent
           animationType="fade"
-          onRequestClose={() => setShowKeyModal(false)}
+          onRequestClose={() => setShowHistoryModal(false)}
         >
-          <KeyboardAvoidingView
-            behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-            style={styles.keyModalOverlay}
-          >
-            <View style={styles.keyModalCard}>
-              <View style={styles.keyModalHeader}>
-                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                  <Ionicons name="key" size={18} color="#E76F51" style={{ marginRight: 6 }} />
-                  <Text style={styles.keyModalTitle}>Gemini API Key</Text>
-                </View>
-                <TouchableOpacity onPress={() => setShowKeyModal(false)}>
-                  <Ionicons name="close" size={20} color="#7A7267" />
-                </TouchableOpacity>
-              </View>
-
-              <Text style={styles.keyModalSubtitle}>
-                To chat live with Gemini 2.5 Flash, enter your Google AI Studio API key below, or define{' '}
-                <Text style={{ fontWeight: 'bold', color: '#2B2B2B' }}>EXPO_PUBLIC_GEMINI_API_KEY</Text> in your project's .env file.
-              </Text>
-
-              <TextInput
-                style={styles.keyModalInput}
-                placeholder="Paste Gemini API key (AIzaSy...)"
-                placeholderTextColor="#A0998E"
-                value={tempKeyInput}
-                onChangeText={setTempKeyInput}
-                autoCapitalize="none"
-                autoCorrect={false}
-              />
-
-              <View style={styles.keyModalBtnRow}>
-                {customApiKey ? (
-                  <TouchableOpacity
-                    style={styles.keyModalClearBtn}
-                    onPress={() => {
-                      setCustomApiKey('');
-                      setTempKeyInput('');
-                      setShowKeyModal(false);
-                      Alert.alert('Key Cleared', 'In-app key removed. Falling back to environment variables.');
-                    }}
-                  >
-                    <Text style={styles.keyModalClearText}>Clear</Text>
-                  </TouchableOpacity>
-                ) : null}
-
+          <View style={styles.drawerOverlay}>
+            <SafeAreaView style={styles.drawerPanel} edges={['top', 'bottom', 'left']}>
+              <View style={styles.historySheetHeader}>
+                <Text style={styles.historySheetTitle}>Chats</Text>
                 <TouchableOpacity
-                  style={styles.keyModalSaveBtn}
-                  onPress={() => {
-                    const trimmed = tempKeyInput.trim();
-                    setCustomApiKey(trimmed);
-                    setShowKeyModal(false);
-                    if (trimmed) {
-                      Alert.alert('API Key Saved', 'Gemini API key is configured and ready for live chatting!');
-                    }
-                  }}
+                  onPress={() => setShowHistoryModal(false)}
+                  hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
                 >
-                  <Text style={styles.keyModalSaveText}>Save Key</Text>
+                  <Ionicons name="close" size={22} color="#7A7267" />
                 </TouchableOpacity>
               </View>
-            </View>
-          </KeyboardAvoidingView>
+
+              <TouchableOpacity
+                style={styles.drawerNewChatBtn}
+                onPress={handleNewChat}
+                activeOpacity={0.85}
+              >
+                <Ionicons name="add" size={18} color="#FFFFFF" style={{ marginRight: 6 }} />
+                <Text style={styles.drawerNewChatBtnText}>New Chat</Text>
+              </TouchableOpacity>
+
+              {sessions.length === 0 ? (
+                <View style={styles.emptyHistoryBox}>
+                  <Ionicons name="chatbubble-ellipses-outline" size={34} color="#C7BEB2" style={{ marginBottom: 8 }} />
+                  <Text style={styles.emptyHistoryTitle}>No saved chats yet</Text>
+                  <Text style={styles.emptyHistorySub}>
+                    Ask Chef Remy anything and your conversations will appear here.
+                  </Text>
+                </View>
+              ) : (
+                <FlatList
+                  data={sessions}
+                  keyExtractor={(item) => item.id}
+                  style={styles.historyList}
+                  contentContainerStyle={{ paddingBottom: 20 }}
+                  showsVerticalScrollIndicator={true}
+                  renderItem={({ item }) => {
+                    const isActive = item.id === activeSessionId;
+                    const userCount = (item.messages || []).filter((m) => m.sender === 'user').length;
+                    const lastMsg = item.messages?.[item.messages.length - 1];
+                    const preview = lastMsg?.text ? lastMsg.text.replace(/\s+/g, ' ').trim() : '';
+
+                    return (
+                      <TouchableOpacity
+                        style={[styles.historyItem, isActive && styles.historyItemActive]}
+                        onPress={() => handleSelectSession(item)}
+                        activeOpacity={0.75}
+                      >
+                        <View style={{ flex: 1, marginRight: 8 }}>
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                            <Text style={styles.historyItemTitle} numberOfLines={1}>
+                              {item.title}
+                            </Text>
+                            {isActive && (
+                              <View style={styles.activeSessionPill}>
+                                <Text style={styles.activeSessionPillText}>Active</Text>
+                              </View>
+                            )}
+                          </View>
+                          {preview ? (
+                            <Text style={styles.historyItemPreview} numberOfLines={1}>
+                              {preview}
+                            </Text>
+                          ) : null}
+                          <Text style={styles.historyItemMeta}>
+                            {userCount} {userCount === 1 ? 'prompt' : 'prompts'} • {formatSessionDate(item.updatedAt)}
+                          </Text>
+                        </View>
+
+                        <TouchableOpacity
+                          style={styles.historyDeleteBtn}
+                          onPress={() => handleDeleteSession(item.id)}
+                          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                        >
+                          <Ionicons name="trash-outline" size={15} color="#A0998E" />
+                        </TouchableOpacity>
+                      </TouchableOpacity>
+                    );
+                  }}
+                />
+              )}
+            </SafeAreaView>
+
+            {/* Tap outside drawer to close */}
+            <TouchableOpacity
+              style={styles.drawerBackdrop}
+              activeOpacity={1}
+              onPress={() => setShowHistoryModal(false)}
+            />
+          </View>
         </Modal>
 
         {/* Universal Bottom Tab Bar */}
@@ -562,10 +615,16 @@ export default function AiChatScreen({ navigation }) {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
+    minHeight: 0,
     backgroundColor: '#FAF7F2',
   },
   keyboardContainer: {
     flex: 1,
+    minHeight: 0,
+  },
+  chatList: {
+    flex: 1,
+    minHeight: 0,
   },
   header: {
     flexDirection: 'row',
@@ -597,70 +656,21 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: '#2B2B2B',
   },
-  headerSubtitle: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: '#8E877E',
-    marginTop: 1,
-  },
-  headerRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  keyBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 8,
-    paddingVertical: 5,
-    borderRadius: 14,
-    borderWidth: 1,
-  },
-  keyBadgeReady: {
-    backgroundColor: '#E8F5E9',
-    borderColor: '#A5D6A7',
-  },
-  keyBadgeMissing: {
-    backgroundColor: '#FDECEA',
-    borderColor: '#FFCDD2',
-  },
-  keyBadgeText: {
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  keyBadgeTextReady: {
-    color: '#2E7D32',
-  },
-  keyBadgeTextMissing: {
-    color: '#C62828',
-  },
-  clearBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 14,
+  drawerMenuBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
     backgroundColor: '#F7F4EF',
-  },
-  clearBtnText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#7A7267',
-  },
-  keyWarningBanner: {
-    flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#FFF5F5',
-    borderBottomWidth: 1,
-    borderBottomColor: '#FED7D7',
-    paddingHorizontal: 14,
-    paddingVertical: 8,
+    justifyContent: 'center',
   },
-  keyWarningText: {
-    flex: 1,
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#C53030',
+  newChatIconBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#E76F51',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   quickPromptsBar: {
     backgroundColor: '#FFFFFF',
@@ -689,8 +699,10 @@ const styles = StyleSheet.create({
   },
   messageList: {
     paddingHorizontal: 14,
-    paddingVertical: 14,
+    paddingTop: 14,
+    paddingBottom: 28,
     gap: 14,
+    flexGrow: 1,
   },
   messageRow: {
     flexDirection: 'row',
@@ -1009,101 +1021,130 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     color: '#991B1B',
   },
-  errorKeyActionBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#DC2626',
-    borderRadius: 8,
-    paddingVertical: 6,
-    paddingHorizontal: 12,
-    marginTop: 10,
-    alignSelf: 'flex-start',
-  },
-  errorKeyActionText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#FFFFFF',
-  },
   timestampError: {
     fontSize: 10,
     marginTop: 6,
     alignSelf: 'flex-end',
     color: '#EF4444',
   },
-  // Key Modal Styles
-  keyModalOverlay: {
+  // Saved Chat History Side Drawer
+  drawerOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.55)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 20,
-  },
-  keyModalCard: {
-    width: '100%',
-    maxWidth: 400,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 20,
-    padding: 20,
-    shadowColor: '#000',
-    shadowOpacity: 0.15,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 8,
-  },
-  keyModalHeader: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 10,
+    backgroundColor: 'rgba(0, 0, 0, 0.42)',
   },
-  keyModalTitle: {
-    fontSize: 17,
+  drawerPanel: {
+    width: '80%',
+    maxWidth: 320,
+    height: '100%',
+    backgroundColor: '#FAF7F2',
+    paddingHorizontal: 16,
+    paddingTop: 14,
+    paddingBottom: 16,
+    shadowColor: '#000',
+    shadowOpacity: 0.18,
+    shadowRadius: 12,
+    shadowOffset: { width: 4, height: 0 },
+    elevation: 10,
+  },
+  drawerBackdrop: {
+    flex: 1,
+  },
+  drawerNewChatBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#E76F51',
+    paddingVertical: 10,
+    borderRadius: 12,
+    marginBottom: 14,
+  },
+  drawerNewChatBtnText: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#FFFFFF',
+  },
+  historySheetHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingBottom: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: '#E8E1D5',
+    marginBottom: 12,
+  },
+  historySheetTitle: {
+    fontSize: 18,
     fontWeight: '800',
     color: '#2B2B2B',
   },
-  keyModalSubtitle: {
-    fontSize: 13,
-    lineHeight: 18,
-    color: '#6B6358',
-    marginBottom: 16,
+  historyList: {
+    flex: 1,
+    minHeight: 0,
   },
-  keyModalInput: {
-    backgroundColor: '#FAF7F2',
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#D8D0C5',
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    fontSize: 13,
-    color: '#2B2B2B',
-    marginBottom: 18,
-  },
-  keyModalBtnRow: {
+  historyItem: {
     flexDirection: 'row',
-    justifyContent: 'flex-end',
-    gap: 10,
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    padding: 12,
+    marginBottom: 10,
+    borderWidth: 1,
+    borderColor: '#ECE6DB',
   },
-  keyModalClearBtn: {
-    paddingVertical: 10,
-    paddingHorizontal: 16,
-    borderRadius: 10,
-    backgroundColor: '#F3EFEA',
+  historyItemActive: {
+    borderColor: '#E76F51',
+    backgroundColor: '#FFF9F6',
   },
-  keyModalClearText: {
-    fontSize: 13,
+  historyItemTitle: {
+    fontSize: 14,
     fontWeight: '700',
+    color: '#2B2B2B',
+    flexShrink: 1,
+  },
+  activeSessionPill: {
+    backgroundColor: '#FFE8DF',
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 8,
+  },
+  activeSessionPillText: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#E76F51',
+  },
+  historyItemPreview: {
+    fontSize: 12,
     color: '#7A7267',
+    marginTop: 3,
   },
-  keyModalSaveBtn: {
-    paddingVertical: 10,
-    paddingHorizontal: 20,
+  historyItemMeta: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#A0998E',
+    marginTop: 4,
+  },
+  historyDeleteBtn: {
+    padding: 8,
     borderRadius: 10,
-    backgroundColor: '#E76F51',
+    backgroundColor: '#FAF7F2',
   },
-  keyModalSaveText: {
-    fontSize: 13,
+  emptyHistoryBox: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 40,
+    paddingHorizontal: 24,
+  },
+  emptyHistoryTitle: {
+    fontSize: 15,
     fontWeight: '700',
-    color: '#FFFFFF',
+    color: '#4A443B',
+    marginBottom: 6,
+  },
+  emptyHistorySub: {
+    fontSize: 13,
+    color: '#8E877E',
+    textAlign: 'center',
+    lineHeight: 19,
   },
 });

@@ -1,8 +1,21 @@
-// TheMealDB Public Recipe API Integration Service for RecipEase
-// Connects to TheMealDB's open REST API, parses ingredients, measurements,
-// instructions, and infers dietary categories and smart substitution choices.
+// TheMealDB Public Recipe API & AI-Powered Universal URL Importer for RecipEase
+// Connects to TheMealDB's open REST API and uses Gemini Flash JSON mode to normalize
+// any web recipe URL (JSON-LD or unstructured HTML) into the unified RecipEase format.
+
+import {
+  normalizeChefRecipe,
+  resolveRecipeImageAsync,
+  findBestRecipeImageWithGeminiAsync,
+} from './aiChatService.js';
 
 const THEMEALDB_BASE_URL = 'https://www.themealdb.com/api/json/v1/1';
+const GEMINI_IMPORT_MODELS = [
+  'gemini-3.5-flash-lite',
+  'gemini-flash-lite-latest',
+  'gemini-3.1-flash-lite',
+  'gemini-flash-latest',
+  'gemini-3.8-flash',
+];
 
 // Comprehensive culinary substitute mappings for API ingredients
 const SUBSTITUTE_DICTIONARY = {
@@ -1031,7 +1044,239 @@ const CURATED_URL_PRESETS = [
   }
 ];
 
+/**
+ * Extracts a clean image URL string from Schema.org JSON-LD image field (string, array, or ImageObject).
+ */
+function extractImageUrl(imgField) {
+  if (!imgField) return null;
+  if (typeof imgField === 'string') return imgField.startsWith('http') ? imgField : null;
+  if (Array.isArray(imgField)) {
+    for (const item of imgField) {
+      const url = extractImageUrl(item);
+      if (url) return url;
+    }
+    return null;
+  }
+  if (typeof imgField === 'object') {
+    const candidate = imgField.url || imgField.contentUrl || imgField['@id'];
+    return typeof candidate === 'string' && candidate.startsWith('http') ? candidate : null;
+  }
+  return null;
+}
+
+/**
+ * Extracts og:image or main image URL from raw HTML.
+ */
+function extractOgImage(html) {
+  if (!html) return null;
+  const match =
+    html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i) ||
+    html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i);
+  return match && match[1] && match[1].startsWith('http') ? match[1] : null;
+}
+
+/**
+ * Strips scripts, styles, and HTML tags to extract clean readable recipe text for Gemini.
+ */
+function extractCleanTextForAi(html, maxChars = 6500) {
+  if (!html) return '';
+  return html
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<nav[\s\S]*?<\/nav>/gi, ' ')
+    .replace(/<footer[\s\S]*?<\/footer>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, maxChars);
+}
+
+/**
+ * Uses Gemini Flash (JSON mode) to convert any raw scraped Schema.org JSON-LD,
+ * unstructured web HTML text, or recipe URL into the exact RecipEase interactive recipe schema.
+ */
+async function normalizeScrapedRecipeWithGeminiAsync({
+  rawJsonLd = null,
+  rawHtmlText = '',
+  url = '',
+  scrapedImage = null,
+  targetLanguage = 'English',
+}) {
+  const activeKey = (process.env.EXPO_PUBLIC_GEMINI_API_KEY || '').trim();
+  if (!activeKey || activeKey === 'YOUR_GEMINI_API_KEY') {
+    return null;
+  }
+
+  let hostname = 'Web Import';
+  try {
+    hostname = new URL(url).hostname.replace(/^www\./, '');
+  } catch (_) {}
+
+  const sourcePayload = rawJsonLd
+    ? `RAW SCRAPED SCHEMA.ORG JSON-LD:\n${JSON.stringify(rawJsonLd).slice(0, 7000)}`
+    : rawHtmlText
+    ? `RAW SCRAPED WEBPAGE TEXT:\n${rawHtmlText}`
+    : `RECIPE URL (site blocked direct HTML scraping, infer authentic recipe from the URL slug):\n${url}`;
+
+  const prompt = `You are a culinary data normalizer and expert translator for the RecipEase mobile app.
+Convert the following web recipe source into a clean, complete, interactive RecipEase JSON recipe object.
+
+USER'S SELECTED LANGUAGE: ${targetLanguage}
+
+${sourcePayload}
+
+Return ONLY a valid JSON object matching this EXACT schema:
+{
+  "title": "Clean Dish Title in ${targetLanguage}",
+  "imageSearchQuery": "Concise 2-3 word English dish name for photo search",
+  "description": "Appetizing 1-2 sentence description in ${targetLanguage} (no HTML tags)",
+  "category": "Main Dish | Turkish | Asian | Dessert | Vegetarian",
+  "cuisine": "Authentic country/cuisine of origin in ${targetLanguage} (e.g. Korean, Japanese, Turkish, Italian, Mexican, Indian, Mediterranean, French, Thai)",
+  "source_language": "ISO 2-letter language code of the original webpage (e.g. ko, tr, ja, it, en)",
+  "prep_time_minutes": 15,
+  "cook_time_minutes": 25,
+  "prepTime": "15 min",
+  "cookTime": "25 min",
+  "totalTime": "40 min",
+  "servings": 4,
+  "calories": 420,
+  "tags": {
+    "dietary": [],
+    "equipment": []
+  },
+  "ingredients": [
+    { "name": "Clean ingredient name in ${targetLanguage}", "amount": 250, "unit": "g", "substitute": "1-to-1 practical substitute in ${targetLanguage}" }
+  ],
+  "steps": [
+    "Clear, concise step 1 instruction in ${targetLanguage}...",
+    "Clear, concise step 2 instruction in ${targetLanguage}..."
+  ],
+  "nutrition_per_serving": {
+    "calories": 420,
+    "protein": "22g",
+    "carbs": "38g",
+    "fat": "14g"
+  }
+}
+
+STRICT RULES:
+1. FULL TRANSLATION & ROMANIZATION: Translate EVERY user-visible field (title, description, cuisine, ingredient names, units, substitutes, and steps) completely into ${targetLanguage}. NEVER leave non-Latin scripts (Korean Hangul, Japanese Kanji/Kana, Chinese, Arabic, Cyrillic, etc.) when ${targetLanguage} is English or Turkish — romanize traditional dish names naturally (e.g. "Kimchi Jjigae (Korean Kimchi Stew)" instead of "김치찌개").
+2. COUNTRY / CUISINE OF ORIGIN: Accurately identify the dish's authentic country/cuisine of origin (e.g. Korean, Japanese, Turkish, Italian, French, Mexican, Indian, etc.).
+3. ACCURATE DIETARY & EQUIPMENT TAGS: Carefully inspect ALL ingredients and steps and include ONLY the tags that genuinely apply:
+   - Allowed "dietary" tags: ["Vegan", "Vegetarian", "Halal", "Gluten-Free", "Dairy-Free", "Keto"]
+     * Exclude "Halal" if pork, bacon, ham, lard, mirin, sake, wine, beer, or any alcohol is present.
+     * Exclude "Vegetarian" and "Vegan" if any meat, poultry, fish, seafood, fish sauce, anchovy, or gelatin is present.
+     * Exclude "Vegan" and "Dairy-Free" if milk, butter, cream, cheese, yogurt, or honey/eggs (for Vegan) are present.
+     * Exclude "Gluten-Free" if wheat flour, regular soy sauce, bread, pasta, or noodles with wheat are present.
+     * Only include "Keto" if the dish is genuinely very low-carb (no sugar, rice, flour, noodles, potatoes, or bread).
+   - Allowed "equipment" tags: ["No-Oven", "No-Stove", "One-Pot", "Air-Fryer", "No-Cook"]
+4. "amount" MUST be a JSON number (e.g. 0.5, 1, 250 — never a fraction string like "1/2").
+5. Split long instruction paragraphs into 4-10 clear, actionable cooking steps and strip all HTML/ads.`;
+
+  const requestBody = {
+    contents: [{ role: 'user', parts: [{ text: prompt }] }],
+    generationConfig: {
+      response_mime_type: 'application/json',
+      temperature: 0.25,
+      maxOutputTokens: 4096,
+    },
+  };
+
+  let response = null;
+  for (const model of GEMINI_IMPORT_MODELS) {
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
+      activeKey
+    )}`;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 18000);
+    try {
+      response = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(requestBody),
+        signal: controller.signal,
+      });
+    } catch (_) {
+      clearTimeout(timer);
+      continue;
+    } finally {
+      clearTimeout(timer);
+    }
+
+    if (response.ok) break;
+    if (response.status !== 404 && response.status !== 503) break;
+  }
+
+  if (!response || !response.ok) return null;
+
+  try {
+    const data = await response.json();
+    const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
+    const cleaned = rawText.replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/i, '').trim();
+    const parsed = JSON.parse(cleaned);
+
+    if (!parsed || !parsed.title || !Array.isArray(parsed.ingredients) || parsed.ingredients.length === 0) {
+      return null;
+    }
+
+    const prepMin = parseInt(parsed.prep_time_minutes || parsed.prepTime || '15', 10) || 15;
+    const cookMin = parseInt(parsed.cook_time_minutes || parsed.cookTime || '25', 10) || 25;
+    const totalMin = prepMin + cookMin;
+
+    // Normalize via the exact same schema normalizer as Chef Remy
+    const normalized = normalizeChefRecipe({
+      ...parsed,
+      id: `imported-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      image: scrapedImage || parsed.image || '',
+      prepTime: `${prepMin} min`,
+      cookTime: `${cookMin} min`,
+      totalTime: `${totalMin} min`,
+    });
+
+    // Preserve Gemini's strict AI-classified dietary & equipment tags (filtered to allowed app vocabulary)
+    const ALLOWED_DIETARY = ['Vegan', 'Vegetarian', 'Halal', 'Gluten-Free', 'Dairy-Free', 'Keto'];
+    const ALLOWED_EQUIPMENT = ['No-Oven', 'No-Stove', 'One-Pot', 'Air-Fryer', 'No-Cook'];
+    const aiDietary = Array.isArray(parsed.tags?.dietary)
+      ? parsed.tags.dietary.filter((t) => ALLOWED_DIETARY.includes(t))
+      : normalized.tags?.dietary || [];
+    const aiEquipment = Array.isArray(parsed.tags?.equipment)
+      ? parsed.tags.equipment.filter((t) => ALLOWED_EQUIPMENT.includes(t))
+      : normalized.tags?.equipment || [];
+
+    // If the source website did not provide an image, let Gemini 3.8 Flash find & pick the most relevant internet photo
+    const finalImage =
+      scrapedImage && scrapedImage.startsWith('http')
+        ? scrapedImage
+        : (await findBestRecipeImageWithGeminiAsync(normalized)) || (await resolveRecipeImageAsync(normalized));
+
+    return {
+      ...normalized,
+      image: finalImage || normalized.image,
+      source_language: parsed.source_language || 'en',
+      tags: {
+        dietary: aiDietary,
+        equipment: aiEquipment,
+      },
+      dietary: aiDietary,
+      prep_time_minutes: prepMin,
+      cook_time_minutes: cookMin,
+      base_servings: normalized.baseServings,
+      source: hostname,
+      sourceUrl: url,
+      isImportedRecipe: true,
+    };
+  } catch (err) {
+    console.warn('Gemini URL normalization parse notice:', err.message);
+    return null;
+  }
+}
+
 // Universal entry point: imports recipe from ANY web URL in ANY language
+// Scrapes Schema.org JSON-LD / HTML and sends it to Gemini Flash to match native RecipEase format.
 export async function importRecipeFromWebUrl(url, targetLanguage = 'English') {
   if (!url || typeof url !== 'string') {
     throw new Error('Please provide a valid recipe URL.');
@@ -1042,87 +1287,77 @@ export async function importRecipeFromWebUrl(url, targetLanguage = 'English') {
     throw new Error('URL must start with http:// or https://');
   }
 
-  // Check preset library for quick offline / demo matching
+  // Attempt 1: Fetch via CORS proxy for cross-origin safety (with short timeout)
+  const fetchHtmlWithTimeout = async (target) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 7000);
+    try {
+      const res = await fetch(target, {
+        headers: { Accept: 'text/html' },
+        signal: controller.signal,
+      });
+      if (res.ok) return await res.text();
+    } catch (_) {
+    } finally {
+      clearTimeout(timer);
+    }
+    return null;
+  };
+
+  const proxyUrl = `https://api.allorigins.win/raw?url=${encodeURIComponent(trimmedUrl)}`;
+  let html = await fetchHtmlWithTimeout(proxyUrl);
+
+  // Attempt 2: Direct fetch fallback
+  if (!html) {
+    html = await fetchHtmlWithTimeout(trimmedUrl);
+  }
+
+  // Extract Schema.org JSON-LD and og:image if HTML was retrieved
+  let jsonLd = null;
+  let scrapedImage = null;
+  let rawHtmlText = '';
+
+  if (html && html.length > 200) {
+    jsonLd = extractJsonLdRecipe(html);
+    scrapedImage = extractImageUrl(jsonLd?.image) || extractOgImage(html);
+    if (!jsonLd) {
+      rawHtmlText = extractCleanTextForAi(html, 6500);
+    }
+  }
+
+  // Attempt 3 (PRIMARY): Normalize with Gemini Flash AI so the imported recipe matches our exact native format!
+  const aiNormalized = await normalizeScrapedRecipeWithGeminiAsync({
+    rawJsonLd: jsonLd,
+    rawHtmlText,
+    url: trimmedUrl,
+    scrapedImage,
+    targetLanguage,
+  });
+
+  if (aiNormalized) {
+    return aiNormalized;
+  }
+
+  // Offline / Fallback 1: Use local JSON-LD normalizer if we have JSON-LD
+  if (jsonLd) {
+    return normalizeUniversalRecipe(jsonLd, { url: trimmedUrl, targetLanguage });
+  }
+
+  // Offline / Fallback 2: Check curated presets
   for (const preset of CURATED_URL_PRESETS) {
     if (preset.pattern.test(trimmedUrl)) {
       return normalizeUniversalRecipe(preset.data, { url: trimmedUrl, targetLanguage });
     }
   }
 
-  // Attempt 1: Fetch via CORS proxy for cross-origin safety
-  const proxyUrl = `https://api.allorigins.win/raw?url=${encodeURIComponent(trimmedUrl)}`;
-  let html = null;
-
-  try {
-    const res = await fetch(proxyUrl, { headers: { Accept: 'text/html' } });
-    if (res.ok) {
-      html = await res.text();
-    }
-  } catch (proxyErr) {
-    console.warn('Proxy fetch attempt notice:', proxyErr.message);
-  }
-
-  // Attempt 2: Direct fetch fallback
-  if (!html) {
-    try {
-      const directRes = await fetch(trimmedUrl, { headers: { Accept: 'text/html' } });
-      if (directRes.ok) {
-        html = await directRes.text();
-      }
-    } catch (directErr) {
-      console.warn('Direct fetch attempt notice:', directErr.message);
-    }
-  }
-
-  // If HTML acquired, extract Schema.org JSON-LD or fallback
+  // Offline / Fallback 3: Unstructured HTML heuristic
   if (html && html.length > 200) {
-    const jsonLd = extractJsonLdRecipe(html);
-    if (jsonLd) {
-      return normalizeUniversalRecipe(jsonLd, { url: trimmedUrl, targetLanguage });
-    }
-
     const unstructured = extractUnstructuredRecipe(html, trimmedUrl);
     if (unstructured) {
       return normalizeUniversalRecipe(unstructured, { url: trimmedUrl, targetLanguage });
     }
   }
 
-  // Attempt 3: Semantic fallback derived from URL path and domain
-  try {
-    const urlObj = new URL(trimmedUrl);
-    const pathSlug = urlObj.pathname.split('/').filter(Boolean).pop() || 'gourmet-dish';
-    const cleanTitle = pathSlug
-      .replace(/[-_]/g, ' ')
-      .replace(/\b\w/g, (c) => c.toUpperCase());
-
-    const genericRecipe = {
-      name: cleanTitle || 'Universal Web Recipe',
-      recipeCuisine: 'International',
-      recipeCategory: 'Main Dish',
-      prepTime: 'PT15M',
-      cookTime: 'PT25M',
-      recipeYield: '4',
-      image: 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=800&q=80',
-      description: `Delicious culinary creation imported from ${urlObj.hostname}. Normalized with smart substitutions and dietary classifications.`,
-      recipeIngredient: [
-        'Fresh Seasonal Vegetables',
-        '2 tbsp Extra Virgin Olive Oil',
-        '2 cloves Garlic (minced)',
-        '1 medium Onion (chopped)',
-        'Sea Salt & Freshly Cracked Pepper',
-        'Pantry Seasonings & Herbs',
-      ],
-      recipeInstructions: [
-        'Prepare all fresh ingredients and organize your workspace.',
-        'Heat olive oil in a skillet or pot over medium heat. Sauté garlic and onion until fragrant.',
-        'Add main recipe components and simmer gently until cooked through.',
-        'Season to taste with sea salt and fresh herbs. Serve warm.',
-      ],
-    };
-
-    return normalizeUniversalRecipe(genericRecipe, { url: trimmedUrl, targetLanguage });
-  } catch (err) {
-    throw new Error(`Could not parse recipe from "${trimmedUrl}": ${err.message}`);
-  }
+  throw new Error(`Could not import recipe from "${trimmedUrl}". Please check the URL or your internet connection.`);
 }
 

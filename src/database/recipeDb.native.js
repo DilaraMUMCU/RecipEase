@@ -48,6 +48,13 @@ export async function initDatabaseAsync() {
         recipe_id TEXT PRIMARY KEY NOT NULL,
         created_at INTEGER
       );
+
+      CREATE TABLE IF NOT EXISTS chat_sessions (
+        id TEXT PRIMARY KEY NOT NULL,
+        title TEXT NOT NULL,
+        messages TEXT NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
     `);
     return true;
   } catch (err) {
@@ -263,5 +270,68 @@ export async function toggleFavoriteDbAsync(recipeId) {
   } else {
     await addFavoriteAsync(recipeId);
     return true;
+  }
+}
+
+// =========================================================
+// AI SOUS-CHEF MULTI-CHAT SESSION PERSISTENCE
+// =========================================================
+
+export async function getAllChatSessionsAsync() {
+  try {
+    await initDatabaseAsync();
+    const db = await getDatabase();
+    const rows = await db.getAllAsync(
+      'SELECT * FROM chat_sessions ORDER BY updated_at DESC;'
+    );
+    return (rows || []).map((row) => {
+      let messages = [];
+      try {
+        messages = typeof row.messages === 'string' ? JSON.parse(row.messages) : row.messages || [];
+      } catch (_) {}
+      return {
+        id: row.id,
+        title: row.title || 'New Chat',
+        messages,
+        updatedAt: row.updated_at || Date.now(),
+      };
+    });
+  } catch (err) {
+    console.error('getAllChatSessionsAsync native error:', err);
+    return [];
+  }
+}
+
+export async function saveChatSessionAsync(session) {
+  if (!session || !session.id) return null;
+  try {
+    await initDatabaseAsync();
+    const db = await getDatabase();
+    await db.runAsync(
+      `INSERT OR REPLACE INTO chat_sessions (id, title, messages, updated_at) VALUES (?, ?, ?, ?);`,
+      [
+        String(session.id),
+        String(session.title || 'New Chat'),
+        JSON.stringify(session.messages || []),
+        Number(session.updatedAt || Date.now()),
+      ]
+    );
+    return session;
+  } catch (err) {
+    console.error('saveChatSessionAsync native error:', err);
+    return null;
+  }
+}
+
+export async function deleteChatSessionAsync(sessionId) {
+  if (!sessionId) return false;
+  try {
+    await initDatabaseAsync();
+    const db = await getDatabase();
+    await db.runAsync('DELETE FROM chat_sessions WHERE id = ?;', [String(sessionId)]);
+    return true;
+  } catch (err) {
+    console.error('deleteChatSessionAsync native error:', err);
+    return false;
   }
 }

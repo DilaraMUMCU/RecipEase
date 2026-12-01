@@ -52,8 +52,25 @@ export function RecipeProvider({ children }) {
         await seedInitialRecipesIfEmptyAsync(initialSeed, ['1', '3']);
 
         // Load stored recipes and favorites from SQLite
-        const storedRecipes = await getAllRecipesAsync();
+        let storedRecipes = await getAllRecipesAsync();
         const storedFavorites = await getFavoritesAsync();
+
+        // Cleanup unwanted test web-imported recipes (viral puding kek & kimchi stew)
+        const cleanupRegex = /viral.*puding.*kek|viral.*pudding.*cake|kimchi.*stew|김치찌개/i;
+        if (storedRecipes && storedRecipes.length > 0) {
+          const toRemove = storedRecipes.filter(
+            (r) =>
+              (r.isImportedRecipe || String(r.id).startsWith('imported-')) &&
+              cleanupRegex.test(r.title || '')
+          );
+          for (const rem of toRemove) {
+            await deleteRecipeAsync(rem.id);
+          }
+          if (toRemove.length > 0) {
+            const removedIds = new Set(toRemove.map((r) => r.id));
+            storedRecipes = storedRecipes.filter((r) => !removedIds.has(r.id));
+          }
+        }
 
         if (isMounted) {
           if (storedRecipes && storedRecipes.length > 0) {
